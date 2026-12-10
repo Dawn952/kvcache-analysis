@@ -555,7 +555,7 @@ function renderLayoutVisual(value, focusBlock = false) {
     <div class="visual-block-nav" role="group" aria-label="跳到缓存组">${pools.map((pool, group) => `<button type="button" data-block-group="${group}">${pool.label} <span>· ${pool.count} 个 block</span></button>`).join('')}${swa ? '<button type="button" data-swa-pool>GQA-SWA</button>' : ''}</div>
     <p class="caption">同一存储行内，不同组的池块可存不同模型层。每格是一层在一个池块 ID 下的单卡页。${swa ? '右侧草稿池使用自己的层号和块 ID。' : ''}</p>
     <div class="scroll visual-block-scroll" tabindex="0" role="region" aria-label="缓存 block 图，可横向滚动">
-      <div class="visual-pool-maps">
+      ${swa ? '<div class="visual-pool-maps">' : ''}
       <table class="visual-block-map" aria-describedby="visual-block-guide">
         ${swa ? '<caption>主块池 · MLA + Indexer / KDA</caption>' : ''}
         <thead><tr><th scope="col">存储行（L）</th>
@@ -570,16 +570,6 @@ function renderLayoutVisual(value, focusBlock = false) {
         ${regions.map((region) => `<tbody>${(region.kind === 'mla' ? [0, 1, layersPerStateGroup] : [0, 1])
           .map((slot) => renderRow(region, slot)).join('')}</tbody>`).join('')}
       </table>
-      <aside class="physical-block-order" aria-label="MLA / KDA 共用区整池物理顺序">
-        <strong>固定存储行 L</strong>
-        <div class="visual-block-strip" aria-label="实际地址顺序的相邻池块编号示例" role="group">
-          <span class="visual-block">${selectedPoolId - 1}</span>
-          <span class="visual-block physical-order-focus">${selectedPoolId}</span>
-          <span class="visual-block">${selectedPoolId + 1}</span>
-        </div>
-        <strong>地址递增 ↓</strong>
-        <span>相邻页起点相差<br>${fmt.format(pages.main)} B</span>
-      </aside>
       ${swa ? `<div class="swa-pool-map">
         <table aria-label="独立 GQA-SWA 草稿块池">
           <caption>独立 GQA-SWA 草稿块</caption>
@@ -588,8 +578,7 @@ function renderLayoutVisual(value, focusBlock = false) {
         </table>
         <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : swa.blocks === 3 ? '申请／释放' : '驻留 2 块'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
         <p class="caption">每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${swa.kvHeads} 个 KV 头 / 卡。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
-      </div>` : ''}
-      </div>
+      </div></div>` : ''}
     </div>
     <p class="caption">省略号表示中间块。示例池块号可以跳号。斜纹表示空槽，虚线表示投机状态。</p>
     <div class="space-guide">
