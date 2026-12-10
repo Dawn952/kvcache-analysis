@@ -425,6 +425,7 @@ function renderBlockSize({ requestedBlock, localBlock, upstreamQuantumBytes, ali
 
 function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pages, bytes, bytesPerId, swa }, explainStates = false) {
   const draftIds = draftInfo?.ids ?? 0;
+  const poolIds = historyIds + stateGroups * stateCopies + draftIds;
   const copies = explainStates && stateCopies > 1
     ? `<button type="button" class="explanation-toggle" aria-label="解释每组为何有 ${stateCopies} 个状态块" aria-controls="kda-state-explanation" aria-expanded="false">${stateCopies}</button>`
     : stateCopies;
@@ -432,10 +433,11 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
     ? `${poolLayers} 层槽 × ${fmt.format(pages.main)} B`
     : `${mainLayers} × ${fmt.format(pages.main)} B（MLA / KDA） + ${mainLayers} × ${fmt.format(pages.index)} B（Indexer）${pages.draft ? ` + ${draftLayers} × ${fmt.format(pages.draft)} B（Draft）` : ''}`;
   return `<div class="allocation-formula${swa ? ' has-swa' : ''}">
-    <div><strong>${historyIds + stateGroups * stateCopies + draftIds} 个${swa ? '主池块 ID' : '池块 ID'}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small></div>
+    ${swa ? `<p class="allocation-block-count"><strong>共 ${fmt.format(poolIds + swa.blocks)} 块</strong><span>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</span></p>` : ''}
+    <div><strong>${poolIds} 个${swa ? '主池块 ID' : '池块 ID'}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small></div>
     <span aria-hidden="true">×</span>
     <div><strong>${fmt.format(bytesPerId)} B / ID / 卡</strong><small>${perId}</small></div>
-    ${swa ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} × ${fmt.format(swa.bytesPerBlock)} B 独立 SWA 块</small></div>` : ''}
+    ${swa ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} 个 SWA 草稿块 × ${fmt.format(swa.bytesPerBlock)} B / 块</small></div>` : ''}
     <span aria-hidden="true">=</span>
     <strong class="formula-total">${memory(bytes)} / 卡</strong>
   </div>`;

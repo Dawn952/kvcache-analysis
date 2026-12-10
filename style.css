@@ -631,6 +631,20 @@ thead th {
   }
 }
 
+.allocation-block-count {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .7rem;
+  margin: 0;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.allocation-block-count span {
+  color: var(--muted);
+}
+
 .allocation-formula small,
 .block-path small,
 .space-guide small {
@@ -1025,7 +1039,7 @@ dialog::backdrop {
     grid-template-columns: auto minmax(0,1fr);
     gap: .35rem .5rem;
   }
-  .allocation-formula > div:first-child {
+  .allocation-formula > div:first-of-type {
     grid-column: 2;
   }
   .allocation-formula > span {
