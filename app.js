@@ -555,7 +555,7 @@ function renderLayoutVisual(value, focusBlock = false) {
     <div class="visual-block-nav" role="group" aria-label="跳到缓存组">${pools.map((pool, group) => `<button type="button" data-block-group="${group}">${pool.label} <span>· ${pool.count} 个 block</span></button>`).join('')}${swa ? '<button type="button" data-swa-pool>GQA-SWA</button>' : ''}</div>
     <p class="caption">同一存储行内，不同组的池块可存不同模型层。每格是一层在一个池块 ID 下的单卡页。${swa ? '右侧草稿池使用自己的层号和块 ID。' : ''}</p>
     <div class="scroll visual-block-scroll" tabindex="0" role="region" aria-label="缓存 block 图，可横向滚动">
-      ${swa ? '<div class="visual-pool-maps">' : ''}
+      <div class="visual-pool-maps">
       <table class="visual-block-map" aria-describedby="visual-block-guide">
         ${swa ? '<caption>主块池 · MLA + Indexer / KDA</caption>' : ''}
         <thead><tr><th scope="col">存储行（L）</th>
@@ -570,6 +570,16 @@ function renderLayoutVisual(value, focusBlock = false) {
         ${regions.map((region) => `<tbody>${(region.kind === 'mla' ? [0, 1, layersPerStateGroup] : [0, 1])
           .map((slot) => renderRow(region, slot)).join('')}</tbody>`).join('')}
       </table>
+      <aside class="physical-block-order" aria-label="MLA / KDA 共用区整池物理顺序">
+        <strong>固定存储行 L</strong>
+        <div class="visual-block-strip" aria-label="实际地址顺序的相邻池块编号示例" role="group">
+          <span class="visual-block">${selectedPoolId - 1}</span>
+          <span class="visual-block physical-order-focus">${selectedPoolId}</span>
+          <span class="visual-block">${selectedPoolId + 1}</span>
+        </div>
+        <strong>地址递增 ↓</strong>
+        <span>相邻页起点相差<br>${fmt.format(pages.main)} B</span>
+      </aside>
       ${swa ? `<div class="swa-pool-map">
         <table aria-label="独立 GQA-SWA 草稿块池">
           <caption>独立 GQA-SWA 草稿块</caption>
@@ -578,22 +588,14 @@ function renderLayoutVisual(value, focusBlock = false) {
         </table>
         <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : '申请／释放'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
         <p class="caption">每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${swa.kvHeads} 个 KV 头 / 卡。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
-      </div></div>` : ''}
+      </div>` : ''}
+      </div>
     </div>
     <p class="caption">省略号表示中间块。示例池块号可以跳号。斜纹表示空槽，虚线表示投机状态。</p>
     <div class="space-guide">
       <div><small>请求尾块未填</small><strong>${fmt.format(unusedTokens)} token</strong><small>按整个逻辑块计</small></div>
       <div><small>KDA 页内对齐填充</small><strong>${fmt.format(pages.padding)} B</strong><small>每层每页</small></div>
       <div><small>KDA 池块的空层槽</small><strong>${(value.poolLayers ?? mainLayers) - layersPerStateGroup} 个</strong><small>每个 KDA 池块 ID 的共用区${pages.index ? '，侧区另计' : ''}</small></div>
-    </div>
-    <div class="physical-block-order" role="group" aria-label="MLA / KDA 共用区整池物理顺序">
-      <strong>固定存储行 L</strong>
-      <div class="visual-block-strip" aria-label="实际地址顺序的相邻池块编号示例" role="group">
-        <span class="visual-block">${selectedPoolId - 1}</span>
-        <span class="visual-block physical-order-focus">${selectedPoolId}</span>
-        <span class="visual-block">${selectedPoolId + 1}</span>
-      </div>
-      <strong>池块 ID 与地址递增 →</strong><span>相邻页起点相差 ${fmt.format(pages.main)} B</span>
     </div>
     ${pageDetails ? '' : `<details class="visual-block-detail" open><summary>单卡页内字节比例</summary>${renderBlockZoom(value)}</details>`}`;
   if (pageDetails) layoutVisual.append(pageDetails);

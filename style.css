@@ -851,7 +851,7 @@ dialog::backdrop {
   margin-bottom: .65rem;
 }
 
-.mla-block-lookup, .physical-block-order {
+.mla-block-lookup {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -865,11 +865,23 @@ dialog::backdrop {
 }
 
 .physical-block-order {
-  padding: .5rem .6rem;
-  margin-bottom: .55rem;
-  border: 1px solid var(--line);
-  border-radius: .45rem;
+  display: grid;
+  flex: 0 0 8rem;
+  align-content: start;
+  justify-items: center;
+  gap: .65rem;
+  padding: .7rem .5rem;
+  border-inline-start: 1px solid var(--heading-border);
   background: #0d1726;
+  color: var(--muted);
+  font-size: .85rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.physical-block-order .visual-block-strip {
+  flex-direction: column;
+  gap: .35rem;
 }
 
 .visual-block-nav button {
