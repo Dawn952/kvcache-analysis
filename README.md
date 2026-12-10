@@ -1,3 +1,5 @@
+在线入口：<https://dawn952.github.io/kvcache-analysis/>
+
 # KVCache 分析
 
 直接在浏览器打开 `index.html`。静态页面无需安装依赖，计算在浏览器中完成。
