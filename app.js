@@ -435,8 +435,9 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
   return `<div class="allocation-formula">
     <div>
       <strong>${swa ? `${fmt.format(poolIds + swa.blocks)} 块` : `${poolIds} 个池块 ID`}</strong>
-      ${swa ? `<small>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</small>` : ''}
-      <small>${swa ? '主池含 ' : ''}${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small>
+      ${swa ? `<small>MLA + Indexer ${fmt.format(historyIds)} 块 · KDA ${stateGroups * stateCopies} 块 · SWA ${swa.blocks} 块</small>
+        ${explainStates && stateCopies > 1 ? `<small>KDA ${stateGroups} 组 × ${copies} 块</small>` : ''}`
+        : `<small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small>`}
     </div>
     <span aria-hidden="true">×</span>
     <div><strong>${fmt.format(bytesPerId)} B / ${swa ? '块' : 'ID'} / 卡</strong><small>${swa ? '统一计费块宽，取主块层页与草稿 K/V 字节数中的较大值' : perId}</small></div>
