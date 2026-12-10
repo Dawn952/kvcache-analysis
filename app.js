@@ -2,7 +2,7 @@
 
 const { Ki, inputs, defaultBlock, blockOptions, maxBlock, validBlockSize, platforms, mlaKernelBlock, mainLayers, stateGroups, layersPerStateGroup, draftLayers,
   k3Preset, k3Platforms, instanceNodes, customTpOptions, customDcpOptions, validCustomParallel, gqaFitsK3Page, gqaDcpFitsK3,
-  estimateCapacity, defaultSwaWindow, validSwaWindow,
+  estimateCapacity, defaultSwaWindow, defaultSwaBlocks, validSwaWindow,
   calculate: calculateK31, calculateK3 } = KVCache;
 const byId = (id) => document.getElementById(id);
 const modelChoice = byId('model');
@@ -52,7 +52,8 @@ const memory = (bytes) => bytes >= 2 ** 30
 const lengths = ['4k+1k', '16k+1k', '64k+1k', '128k+1k', '1M'];
 const customRow = lengths.length;
 const maxLength = Ki * Ki;
-const topology = ({ platform, dcp, dp = 4, tp = platforms[platform].tp }) => `DP${dp}${dcp > 1 ? ` / DCP${dcp}` : ''} / TP${tp}`;
+const topology = ({ platform, dcp, dp = 4, tp = platforms[platform].tp, localTp }) =>
+  `DP${dp}${dcp > 1 ? ` / DCP${dcp}` : ''} / TP${tp}${localTp ? ` / LocalTP${localTp}（DCP 关闭）` : ''}`;
 const weightLabel = (value) => value === 'native' ? 'Moonshot 原生 MXFP4' : value;
 const blockInputPrefix = ({ requestedBlock, localBlock }) => requestedBlock === localBlock ? '' : `${requestedBlock} → `;
 const mlaLayer = (slot) => slot === layersPerStateGroup ? 92 : slot * (stateGroups + 1) + stateGroups;
@@ -82,6 +83,7 @@ function describe({ recover: enabled, spec: count }, { draftInfo, swa }) {
 }
 
 function geometryEvidence(value, config) {
+  if (config.localTp) return { label: `LocalTP${config.localTp} 容量推算 · KVCache 按全局 TP1 核算${config.weight === 'native' ? ' · 原生权重加载待验证' : ''}` };
   if (value.swa) return { label: `GQA-SWA 独立块容量估算 · ${config.weight === 'native' ? '原生权重加载待验证' : 'A3/A5 部署待验证'}` };
   if (config.customParallel) {
     if (config.weight === 'native') return { label: '自定义并行策略 · 容量推算 · 原生权重加载待验证' };
@@ -137,6 +139,15 @@ function updateCustomDcp() {
   if (choices.includes(Number(previous))) customDcp.value = previous;
 }
 
+function fillLocalTp() {
+  const localTp = platforms[hardware.value].tp;
+  customNodes.value = '8';
+  customDp.value = String(8 * localTp);
+  customTp.value = '1';
+  updateCustomDcp();
+  customDcp.value = '1';
+}
+
 function applySharedParallel(query) {
   const setOption = (control, key) => {
     const value = query.get(key);
@@ -164,13 +175,18 @@ function applySharedParallel(query) {
   if (query.has('recover')) recover.checked = query.get('recover') === '1';
   const input = query.get('input');
   if (input && inputs.includes(Number(input))) selected = inputs.indexOf(Number(input));
-  scenario.value = 'custom';
-  setOption(customNodes, 'nodes');
-  const dp = query.get('dp');
-  if (dp && /^[1-9]\d*$/.test(dp) && Number.isSafeInteger(Number(dp))) customDp.value = dp;
-  setOption(customTp, 'tp');
-  updateCustomDcp();
-  setOption(customDcp, 'dcp');
+  if (query.get('scenario') === 'localtp' && modelChoice.value === 'k31') {
+    scenario.value = 'localtp';
+    fillLocalTp();
+  } else {
+    scenario.value = 'custom';
+    setOption(customNodes, 'nodes');
+    const dp = query.get('dp');
+    if (dp && /^[1-9]\d*$/.test(dp) && Number.isSafeInteger(Number(dp))) customDp.value = dp;
+    setOption(customTp, 'tp');
+    updateCustomDcp();
+    setOption(customDcp, 'dcp');
+  }
   if (query.has('length')) {
     customLength.value = query.get('length');
     customGeneration.value = query.get('generation') ?? '0';
@@ -196,6 +212,7 @@ function selectPlatform() {
   scenario.replaceChildren(...dcpOptions.map(dcp => new Option(
     topology({ platform, dcp }) + (dcp === 1 && dcpOptions.length > 1 ? '（DCP 关闭）' : ''), dcp)),
     new Option('自定义', 'custom'));
+  if (!k3) scenario.add(new Option(topology({ platform, dp: 8 * preset.tp, tp: 1, dcp: 1, localTp: preset.tp }), 'localtp'), scenario.lastElementChild);
   presetDcp = dcpOptions[0];
   customDp.value = '';
   customNodes.value = 'auto';
@@ -228,7 +245,7 @@ function selectModel(preferredHardware = hardware.value) {
   byId('k31-method').hidden = k3;
   draftKinds[0].checked = true;
   swaWindowInput.value = String(defaultSwaWindow);
-  swaBlocksInput.value = '1';
+  swaBlocksInput.value = String(defaultSwaBlocks);
   swaDtypeInput.value = 'BF16';
   selectPlatform();
 }
@@ -238,8 +255,9 @@ function render() {
   const kind = activeDraftKind();
   const mla = kind === 'mla';
   const draftEnabled = draft.checked;
-  const customScenario = scenario.value === 'custom';
   const platform = hardware.value;
+  const localTp = scenario.value === 'localtp' ? platforms[platform].tp : 0;
+  const customScenario = scenario.value === 'custom' || Boolean(localTp);
   const dp = customScenario ? customDp.valueAsNumber : 4;
   const tp = customScenario ? Number(customTp.value) : platforms[platform].tp;
   const dcp = customScenario ? Number(customDcp.value) : Number(scenario.value);
@@ -258,6 +276,7 @@ function render() {
   byId('custom-block-field').hidden = !useCustomBlock;
   customBlockSize.setAttribute('aria-invalid', String(useCustomBlock && Boolean(customBlockSize.value) && !validBlock));
   byId('custom-parallel').hidden = !customScenario;
+  byId('localtp-note').hidden = !localTp;
   if (!customScenario) presetDcp = dcp;
   const size = byId('custom-parallel-size');
   size.hidden = !customScenario || !validTopology;
@@ -287,7 +306,7 @@ function render() {
     : '使用独立的历史块表。Ascend 的 GQA 布局按容量推算。';
   recover.disabled = !draftEnabled;
   current = { modelId: modelChoice.value, draftKind: kind, mlaDraftLayerCount: Number(mlaDraftLayers.value), platform,
-    weight: weight.value, customParallel: customScenario, dp, tp, dcp, nodes, recover: draftEnabled && recover.checked,
+    weight: weight.value, customParallel: customScenario, dp, tp, dcp, nodes, localTp, recover: draftEnabled && recover.checked,
     spec: draftEnabled ? Number(spec.value) : 0, requestedBlock, swaWindow, swaBlocks: Number(swaBlocksInput.value),
     mlaDtype: mlaDtype.value, indexDtype: indexDtype.value, draftDtype: draftDtype.value, swaDtype: swaDtypeInput.value };
   byId('native-weight-note').hidden = current.weight !== 'native';
@@ -794,13 +813,17 @@ for (const button of document.querySelectorAll('.tool-layout-link')) button.addE
 
 mlaDraftLayers.replaceChildren(...k3Preset.mlaDraftLayerOptions.map(count => new Option(`${count} 层`, count)));
 customNodes.append(...instanceNodes.map(nodes => new Option(`${nodes} 机`, nodes)));
-customNodes.addEventListener('change', render);
-customDp.addEventListener('input', render);
+function renderCustomEdit() {
+  if (scenario.value === 'localtp') scenario.value = 'custom';
+  render();
+}
+customNodes.addEventListener('change', renderCustomEdit);
+customDp.addEventListener('input', renderCustomEdit);
 customTp.addEventListener('change', () => {
   updateCustomDcp();
-  render();
+  renderCustomEdit();
 });
-customDcp.addEventListener('change', render);
+customDcp.addEventListener('change', renderCustomEdit);
 customBlockSize.addEventListener('input', render);
 for (const control of [customLength, customGeneration]) control.addEventListener('input', () => {
   if (requestAt(customRow)) selected = customRow;
@@ -808,17 +831,20 @@ for (const control of [customLength, customGeneration]) control.addEventListener
 });
 for (const control of [cacheBudget, prefixPercent, prefixCount]) control.addEventListener('input', renderCapacity);
 byId('copy-preset-topology').addEventListener('click', () => {
-  customDp.value = '4';
-  customTp.value = String(platforms[hardware.value].tp);
-  updateCustomDcp();
-  customDcp.value = String(presetDcp);
+  if (scenario.value === 'localtp') fillLocalTp();
+  else {
+    customDp.value = '4';
+    customTp.value = String(platforms[hardware.value].tp);
+    updateCustomDcp();
+    customDcp.value = String(presetDcp);
+  }
   render();
 });
 byId('copy-parallel-link').addEventListener('click', async () => {
   const url = new URL(location.href);
   url.hash = '';
   url.search = new URLSearchParams({
-    model: current.modelId, platform: current.platform, weight: current.weight, scenario: 'custom',
+    model: current.modelId, platform: current.platform, weight: current.weight, scenario: current.localTp ? 'localtp' : 'custom',
     dp: current.dp, tp: current.tp, dcp: current.dcp, nodes: customNodes.value, input: requestAt(selected).input,
     block: current.requestedBlock, mla: current.mlaDtype, index: current.indexDtype, draftdtype: current.draftDtype,
     draft: Number(draft.checked), recover: Number(recover.checked), spec: spec.value,
@@ -851,7 +877,11 @@ byId('copy-parallel-link').addEventListener('click', async () => {
 });
 byId('gqa-draft-layer-count').textContent = `${k3Preset.gqaDraftLayers} 层（固定）`;
 swaWindowInput.addEventListener('input', render);
-for (const control of [weight, scenario, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers, swaBlocksInput, swaDtypeInput]) control.addEventListener('change', render);
+scenario.addEventListener('change', () => {
+  if (scenario.value === 'localtp') fillLocalTp();
+  render();
+});
+for (const control of [weight, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers, swaBlocksInput, swaDtypeInput]) control.addEventListener('change', render);
 for (const input of draftKinds) input.addEventListener('change', () => {
   draftSpecByKind[current.draftKind] = spec.value;
   spec.value = draftSpecByKind[input.value] ?? spec.value;
@@ -876,4 +906,4 @@ byId('reset').addEventListener('click', () => {
 const query = new URLSearchParams(location.search);
 if (query.get('model') === 'k3') modelChoice.value = 'k3';
 selectModel(query.get('platform'));
-if (query.get('scenario') === 'custom') applySharedParallel(query);
+if (['custom', 'localtp'].includes(query.get('scenario'))) applySharedParallel(query);

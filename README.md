@@ -8,7 +8,9 @@
 
 Kimi-K3.1 Pro 在 Ascend 950DT 上可选 `DP4 / DCP8 / TP8` 或 `DP4 / TP8`。「单请求显存」工具展示当前配置的五档估算，输出长度均为 1024 token。可选项按 KDA、DSA、DSpark 分组，可切换 RecoverSSM、MLA dtype、Indexer dtype、DSpark、`spec_num` 和 draft dtype。非默认 dtype 组合按相同分组做容量推算。点表里的占用数字查看分项与公式，点长度档位切换布局图。
 
-机型选择器包含 Atlas 800I A3 的 W4A8 场景。A3 采用公开 1M Decode 模板的 `DP4 / DCP16 / TP16`、`block-size 768` 和 DSpark3，主 MLA 与 Indexer 使用 INT8，draft MLA 使用 BF16。RecoverSSM 默认关闭，打开后的单卡占用按源码推算。
+机型选择器包含 Atlas 800I A3 的 W4A8 场景。A3 采用公开 1M Decode 模板的 `DP4 / DCP16 / TP16`、`block-size 768` 和 DSpark3，主 MLA 与 Indexer 使用 INT8，draft MLA 使用 BF16。RecoverSSM 默认开启，单卡占用按源码推算。
+
+K3.1 的 A3 和 A5 均提供 8 机 LocalTP 预设。A3 为 DP128 / TP1 / LocalTP16，A5 为 DP64 / TP1 / LocalTP8，均关闭 DCP。两种机型的 GQA-SWA 默认驻留 2 块。
 
 Kimi-K3 按 `LBNHC` 展示 BF16 KV。950DT 场景采用 DP4 / TP8、768 token / 卡，默认 3 层 MLA Draft。Atlas 800I A3 场景采用公开 1M Decode 模板的 DP4 / DCP16 / TP16、384 token / 卡和 5 层 MLA Draft、DSpark7，另可切到 DP4 / TP16。两种机型均可切换 3 / 5 层作容量对照。GQA Draft 采用 RadixArk 的 5 层配置，按上游独立缓存组推算。图中标出 KDA 和 GQA 的页内 padding、各组未使用的层槽与 MLA Draft 的存储行。
 

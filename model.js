@@ -9,7 +9,7 @@
     a5: { name: 'Ascend 950DT', weights: ['W4A8_MXFP', 'native'], tp: 8, dcp: 8, recover: true,
       cacheDtype: 'FP8',
       dsaDtypes: ['FP8', 'INT8', 'BF16'], draftDtypes: ['BF16', 'FP8'] },
-    a3: { name: 'Atlas 800I A3', weights: ['W4A8'], tp: 16, dcp: 16, recover: false,
+    a3: { name: 'Atlas 800I A3', weights: ['W4A8'], tp: 16, dcp: 16, recover: true,
       cacheDtype: 'INT8',
       dsaDtypes: ['INT8', 'BF16'], draftDtypes: ['BF16', 'INT8'] },
   };
@@ -32,6 +32,7 @@
   const layersPerStateGroup = stateLayers / stateGroups;
   const draftLayers = 5;
   const defaultSwaWindow = 2048;
+  const defaultSwaBlocks = 2;
   const validSwaWindow = size => Number.isInteger(size) && size >= 1 && size <= maxBlock;
   const dim = 128;
   const k3Preset = { mlaDraftLayerOptions: [3, 5], gqaDraftLayers: 5, gqaKvHeads: 16, gqaHeadDim: 64 };
@@ -63,11 +64,11 @@
     return { localBlock: requestedBlock * alignmentMultiple, upstreamQuantumBytes, alignmentMultiple };
   }
 
-  function calculate(input, { platform = 'a5', weight = platforms[platform]?.weights[0], dcp, recover, spec,
+  function calculate(input, { platform = 'a5', weight = platforms[platform]?.weights[0], dcp, spec, recover = spec > 0,
     customParallel = false, dp = 4, tp = platforms[platform]?.tp, nodes = 8, generation = Ki,
     requestedBlock = defaultBlock, mlaDtype = platforms[platform]?.cacheDtype,
     indexDtype = platforms[platform]?.cacheDtype, draftDtype = 'BF16', draftKind = 'mla',
-    swaWindow = defaultSwaWindow, swaBlocks = 1, swaDtype = 'BF16' }) {
+    swaWindow = defaultSwaWindow, swaBlocks = defaultSwaBlocks, swaDtype = 'BF16' }) {
     const preset = platforms[platform];
     const validParallel = customParallel
       ? validCustomParallel(platform, dp, tp, dcp, nodes)
@@ -261,7 +262,7 @@
 
   const model = { Ki, inputs, defaultBlock, blockOptions, maxBlock, validBlockSize, platforms, mlaKernelBlock, mainLayers, stateGroups, layersPerStateGroup,
     draftLayers, k3Preset, k3Platforms, instanceNodes, customTpOptions, customDcpOptions, validCustomParallel,
-    gqaFitsK3Page, gqaDcpFitsK3, defaultSwaWindow, validSwaWindow, calculate, calculateK3, estimateCapacity };
+    gqaFitsK3Page, gqaDcpFitsK3, defaultSwaWindow, defaultSwaBlocks, validSwaWindow, calculate, calculateK3, estimateCapacity };
   if (typeof module !== 'undefined') module.exports = model;
   else root.KVCache = model;
 })(globalThis);
