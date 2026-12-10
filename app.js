@@ -586,7 +586,7 @@ function renderLayoutVisual(value, focusBlock = false) {
           <thead><tr><th scope="col">草稿层</th>${Array.from({ length: swa.blocks }, (_, index) => `<th scope="col">块 ${index + 1}</th>`).join('')}</tr></thead>
           <tbody>${Array.from({ length: draftLayers }, (_, layer) => `<tr><th scope="row">第 ${layer} 层</th>${'<td class="draft">K/V</td>'.repeat(swa.blocks)}</tr>`).join('')}</tbody>
         </table>
-        <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : '申请／释放'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
+        <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : swa.blocks === 3 ? '申请／释放' : '驻留 2 块'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
         <p class="caption">每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${swa.kvHeads} 个 KV 头 / 卡。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
       </div>` : ''}
       </div>

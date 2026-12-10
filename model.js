@@ -84,7 +84,7 @@
     if (!validBlockSize(requestedBlock)) throw new RangeError('请求页大小须为 128 的整数倍且不超过 1M token');
     if (draftKind !== 'mla' && draftKind !== 'gqa') throw new RangeError('不支持此 Draft 类型');
     const useSwa = spec > 0 && draftKind === 'gqa';
-    if (useSwa && (!validSwaWindow(swaWindow) || ![1, 3].includes(swaBlocks))) throw new RangeError('SWA 窗口或块数无效');
+    if (useSwa && (!validSwaWindow(swaWindow) || ![1, 2, 3].includes(swaBlocks))) throw new RangeError('SWA 窗口或块数无效');
     if (useSwa && !['BF16', 'FP8'].includes(swaDtype)) throw new RangeError('SWA 草稿缓存 dtype 须为 BF16 或 FP8');
 
     const { heads, recurrent, conv, state } = kdaGeometry(tp, spec);

@@ -71,7 +71,7 @@
           <div id="swa-fields" class="draft-parameters" hidden>
             <label>窗口大小（token）<input id="swa-window" type="number" min="1" max="1048576" step="1" value="2048" list="swa-windows"></label>
             <datalist id="swa-windows"><option value="512"><option value="1024"><option value="2048"><option value="4096"><option value="8192"></datalist>
-            <label>SWA 驻留块数<select id="swa-blocks"><option value="1">1 块 · 循环映射</option><option value="3">3 块 · 申请／释放</option></select></label>
+            <label>SWA 驻留块数<select id="swa-blocks"><option value="1">1 块 · 循环映射</option><option value="2">2 块</option><option value="3">3 块 · 申请／释放</option></select></label>
           </div>
           <p id="draft-layout-note" class="draft-note" hidden></p>
         </div>
@@ -118,7 +118,7 @@
       <p><strong>页与 ID。</strong> KDA 沿用 MLA 页的步长。三组 KDA 各自有 block table，使用互斥的池 ID，同一组的 23 层使用相同的一串 ID。Indexer 和 draft 有独立的物理区域及页宽，也按池 ID 寻址。</p>
       <p><strong>先选 token 块，再算物理页。</strong> 量化 MLA 按 576 B/token 选块，按 656 B/token 打包。BF16 MLA 的两个步骤都按 1152 B/token 计算。Indexer 的 INT8、FP8、BF16 分别用 130、132、256 B/token。DCP 逻辑覆盖等于生效 block size × DCP。KDA 的 96 个头按 TP 切分，TP8 每卡 12 个，TP16 每卡 6 个。</p>
       <p><code>spec_num</code> 对应 vLLM 的 <code>num_speculative_tokens</code>。Draft BF16 使用 1152 B/token。Draft C8 是按 576 B/token 的容量估算，静态 scale 另计，算子可用性和部署未验证。<a href="https://dawn952.github.io/kimi-k31-a5-analysis/">A5 Atlas 的 DSpark C8 容量口径</a></p>
-      <p><strong>GQA-SWA 独立块。</strong> 主块由 MLA 和 Indexer 构成，KDA 状态按 MLA 区的页宽对齐。草稿独立计费，默认窗口 2048 token。每块按窗口向上取整到 128 token，再乘 5 层、每卡 KV 头数、K/V、64 维和每元素字节数。BF16 为 2 B，FP8 为 1 B，scale 另计。1 块表示循环映射，3 块表示申请／释放，两档均为容量估算。<a href="https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark">GQA-SWA 草稿权重</a></p>
+      <p><strong>GQA-SWA 独立块。</strong> 主块由 MLA 和 Indexer 构成，KDA 状态按 MLA 区的页宽对齐。草稿独立计费，默认窗口 2048 token。每块按窗口向上取整到 128 token，再乘 5 层、每卡 KV 头数、K/V、64 维和每元素字节数。BF16 为 2 B，FP8 为 1 B，scale 另计。1 块表示循环映射，3 块表示申请／释放，2 块用于容量对照。<a href="https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark">GQA-SWA 草稿权重</a></p>
       <p>按独享请求、无前缀复用计算。每档以输入与输出长度之和设置 <code>max-model-len</code>，<code>1M</code> 档使用 <code>(1M−1k)+1k</code>。<code>allocate_slots</code> 先将主模型 token 和 lookahead 的和截断到模型上限，再由 Full Attention manager 按 DCP 逻辑块取整。因此用满本档预算时，lookahead 不会跨过模型上限占用新块。</p>
       <p><code>MambaManager</code> 在 align 模式按主模型进度管理 KDA 状态。单请求的稳态 Decode 每组保留 1 个运行状态块，RecoverSSM 关闭时再加投机状态块。跨块切换时旧块暂留，后续由 <code>remove_skipped_blocks</code> 释放。跨块重叠、额外 Prefill checkpoint、历史驻留、全池 null ID、权重、图内存和 RecoverSSM records 另计。</p>
       <h3>默认场景的证据</h3>
@@ -182,6 +182,6 @@
   <div class="dialog-head"><div><h2 id="detail-title">占用明细</h2><p id="detail-caption" class="caption"></p></div><form method="dialog"><button>关闭</button></form></div>
   <div id="detail-rows"></div>
 </dialog>
-<script src="model.js?v=26" defer></script>
-<script src="app.js?v=44" defer></script>
+<script src="model.js?v=27" defer></script>
+<script src="app.js?v=45" defer></script>
 </html>
