@@ -67,7 +67,7 @@
     customParallel = false, dp = 4, tp = platforms[platform]?.tp, nodes = 8, generation = Ki,
     requestedBlock = defaultBlock, mlaDtype = platforms[platform]?.cacheDtype,
     indexDtype = platforms[platform]?.cacheDtype, draftDtype = 'BF16', draftKind = 'mla',
-    swaWindow = defaultSwaWindow, swaBlocks = 1 }) {
+    swaWindow = defaultSwaWindow, swaBlocks = 1, swaDtype = 'BF16' }) {
     const preset = platforms[platform];
     const validParallel = customParallel
       ? validCustomParallel(platform, dp, tp, dcp, nodes)
@@ -85,6 +85,7 @@
     if (draftKind !== 'mla' && draftKind !== 'gqa') throw new RangeError('不支持此 Draft 类型');
     const useSwa = spec > 0 && draftKind === 'gqa';
     if (useSwa && (!validSwaWindow(swaWindow) || ![1, 3].includes(swaBlocks))) throw new RangeError('SWA 窗口或块数无效');
+    if (useSwa && !['BF16', 'FP8'].includes(swaDtype)) throw new RangeError('SWA 草稿缓存 dtype 须为 BF16 或 FP8');
 
     const { heads, recurrent, conv, state } = kdaGeometry(tp, spec);
     const mla = mlaFormats[mlaDtype];
@@ -114,8 +115,10 @@
       const kvHeads = Math.max(1, 16 / tp);
       const headDim = 64;
       const tokensPerBlock = Math.ceil(swaWindow / mlaKernelBlock) * mlaKernelBlock;
-      const bytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * 2;
-      swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, bytesPerBlock, bytes: swaBlocks * bytesPerBlock };
+      const elementBytes = swaDtype === 'FP8' ? 1 : 2;
+      const bytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * elementBytes;
+      swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, dtype: swaDtype, elementBytes,
+        bytesPerBlock, bytes: swaBlocks * bytesPerBlock };
     }
     const rows = [
       { name: 'DSA MLA KV', bytes: historyIds * mainRegion,
@@ -142,8 +145,8 @@
     ];
     if (swa) rows.push({
       name: '独立 GQA-SWA Draft KV', bytes: swa.bytes,
-      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] BF16。按每卡完整窗口估算，草稿 TP 与主模型相同。`,
-      formula: `${swa.blocks} 块 × ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × 2 B`,
+      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。按每卡完整窗口估算，草稿 TP 与主模型相同。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
+      formula: `${swa.blocks} 块 × ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B`,
       tags: ['DSpark', 'SWA', `TP${tp}`],
     });
     const bytes = (historyIds + stateIds) * bytesPerId + (swa?.bytes ?? 0);

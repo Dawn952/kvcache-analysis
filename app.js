@@ -25,6 +25,7 @@ const spec = byId('spec');
 const mlaDtype = byId('mla-dtype');
 const indexDtype = byId('index-dtype');
 const draftDtype = byId('draft-dtype');
+const swaDtypeInput = byId('swa-dtype');
 const swaWindowInput = byId('swa-window');
 const swaBlocksInput = byId('swa-blocks');
 const draftKinds = Array.from(document.querySelectorAll('input[name="draft-kind"]'));
@@ -122,7 +123,8 @@ function lengthEvidence(row) {
 
 function hasAlternateDtype(config) {
   const baseline = platforms[config.platform].cacheDtype;
-  return config.mlaDtype !== baseline || config.indexDtype !== baseline || (config.spec > 0 && config.draftDtype !== 'BF16');
+  const activeDraftDtype = config.draftKind === 'gqa' ? config.swaDtype : config.draftDtype;
+  return config.mlaDtype !== baseline || config.indexDtype !== baseline || (config.spec > 0 && activeDraftDtype !== 'BF16');
 }
 
 function updateCustomDcp() {
@@ -150,6 +152,7 @@ function applySharedParallel(query) {
   setOption(mlaDtype, 'mla');
   setOption(indexDtype, 'index');
   setOption(draftDtype, 'draftdtype');
+  setOption(swaDtypeInput, 'swa-dtype');
   setOption(spec, 'spec');
   const kind = draftKinds.find(input => input.value === query.get('kind'));
   if (kind) kind.checked = true;
@@ -226,6 +229,7 @@ function selectModel(preferredHardware = hardware.value) {
   draftKinds[0].checked = true;
   swaWindowInput.value = String(defaultSwaWindow);
   swaBlocksInput.value = '1';
+  swaDtypeInput.value = 'BF16';
   selectPlatform();
 }
 
@@ -271,8 +275,10 @@ function render() {
   byId('gqa-kind-label').textContent = k3 ? 'GQA' : 'GQA-SWA';
   byId('draft-format').hidden = !(k3 || useSwa) || !draftEnabled;
   byId('mla-draft-layers-field').hidden = !k3 || !mla;
-  byId('gqa-draft-layers-field').hidden = mla;
+  byId('gqa-draft-layers-field').hidden = !k3 || mla;
   byId('draft-dtype-field').hidden = k3 || useSwa;
+  byId('swa-dtype-field').hidden = !useSwa;
+  byId('draft-format').textContent = useSwa ? `缓存 ${swaDtypeInput.value}` : '缓存 BF16';
   byId('swa-fields').hidden = !useSwa;
   swaWindowInput.setAttribute('aria-invalid', String(!validWindow && Boolean(swaWindowInput.value)));
   byId('draft-layout-note').hidden = !k3 && !useSwa;
@@ -283,7 +289,7 @@ function render() {
   current = { modelId: modelChoice.value, draftKind: kind, mlaDraftLayerCount: Number(mlaDraftLayers.value), platform,
     weight: weight.value, customParallel: customScenario, dp, tp, dcp, nodes, recover: draftEnabled && recover.checked,
     spec: draftEnabled ? Number(spec.value) : 0, requestedBlock, swaWindow, swaBlocks: Number(swaBlocksInput.value),
-    mlaDtype: mlaDtype.value, indexDtype: indexDtype.value, draftDtype: useSwa ? 'BF16' : draftDtype.value };
+    mlaDtype: mlaDtype.value, indexDtype: indexDtype.value, draftDtype: draftDtype.value, swaDtype: swaDtypeInput.value };
   byId('native-weight-note').hidden = current.weight !== 'native';
   byId('dtype-note').hidden = k3 || !hasAlternateDtype(current);
   byId('results-scope').hidden = pendingScenario;
@@ -546,10 +552,12 @@ function renderLayoutVisual(value, focusBlock = false) {
         ? `GQA 有独立块表，另占 ${draftInfo.ids} 个历史池块 ID，在同池使用前 ${draftInfo.layers} 行，其余 ${value.poolLayers - draftInfo.layers} 行是空层槽。`
         : `MLA Draft 共用历史池块 ID，草稿页接在第 ${draftInfo.startRow}–${draftInfo.startRow + draftInfo.layers - 1} 行。每个池块都为这 ${draftInfo.layers} 行留空间，KDA 的 ID 在这些行是空槽。`}</p>` : '')
       : `<p class="caption">Indexer 独立存放用于筛选历史 token 的索引 K，沿用目标 MLA 的历史池块 ID。${pages.draft ? '草稿 MLA 也用同一 ID 在自己的存储区寻址。' : ''}</p>`}
-    <div class="visual-block-nav" role="group" aria-label="跳到缓存组">${pools.map((pool, group) => `<button type="button" data-block-group="${group}">${pool.label} <span>· ${pool.count} 个 block</span></button>`).join('')}</div>
-    <p class="caption">同一存储行内，不同组的池块可存不同模型层。每格是一层在一个池块 ID 下的单卡页。</p>
+    <div class="visual-block-nav" role="group" aria-label="跳到缓存组">${pools.map((pool, group) => `<button type="button" data-block-group="${group}">${pool.label} <span>· ${pool.count} 个 block</span></button>`).join('')}${swa ? '<button type="button" data-swa-pool>GQA-SWA</button>' : ''}</div>
+    <p class="caption">同一存储行内，不同组的池块可存不同模型层。每格是一层在一个池块 ID 下的单卡页。${swa ? '右侧草稿池使用自己的层号和块 ID。' : ''}</p>
     <div class="scroll visual-block-scroll" tabindex="0" role="region" aria-label="缓存 block 图，可横向滚动">
+      ${swa ? '<div class="visual-pool-maps">' : ''}
       <table class="visual-block-map" aria-describedby="visual-block-guide">
+        ${swa ? '<caption>主块池 · MLA + Indexer / KDA</caption>' : ''}
         <thead><tr><th scope="col">存储行（L）</th>
           <th scope="col">${pools[0].label}<small title="请求 token 数 ÷ 每个逻辑 block 覆盖的 token 数，向上取整">⌈${fmt.format(limit)} ÷ ${fmt.format(coverage)}⌉ = ${historyIds} 个 block</small>
             <small>逻辑 block 编号 · 点击查看查表结果</small>
@@ -562,6 +570,15 @@ function renderLayoutVisual(value, focusBlock = false) {
         ${regions.map((region) => `<tbody>${(region.kind === 'mla' ? [0, 1, layersPerStateGroup] : [0, 1])
           .map((slot) => renderRow(region, slot)).join('')}</tbody>`).join('')}
       </table>
+      ${swa ? `<div class="swa-pool-map">
+        <table aria-label="独立 GQA-SWA 草稿块池">
+          <caption>独立 GQA-SWA 草稿块</caption>
+          <thead><tr><th scope="col">草稿层</th>${Array.from({ length: swa.blocks }, (_, index) => `<th scope="col">块 ${index + 1}</th>`).join('')}</tr></thead>
+          <tbody>${Array.from({ length: draftLayers }, (_, layer) => `<tr><th scope="row">第 ${layer} 层</th>${'<td class="draft">K/V</td>'.repeat(swa.blocks)}</tr>`).join('')}</tbody>
+        </table>
+        <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : '申请／释放'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
+        <p class="caption">每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${swa.kvHeads} 个 KV 头 / 卡。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
+      </div></div>` : ''}
     </div>
     <p class="caption">省略号表示中间块。示例池块号可以跳号。斜纹表示空槽，虚线表示投机状态。</p>
     <div class="space-guide">
@@ -578,11 +595,6 @@ function renderLayoutVisual(value, focusBlock = false) {
       </div>
       <strong>池块 ID 与地址递增 →</strong><span>相邻页起点相差 ${fmt.format(pages.main)} B</span>
     </div>
-    ${swa ? `<div class="block-zoom swa-layout">
-      <div class="byte-label"><strong>独立 GQA-SWA 草稿块</strong><span>窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : '申请／释放'} · ${memory(swa.bytes)} / 卡</span></div>
-      <div class="visual-block-strip">${Array.from({ length: swa.blocks }, (_, i) => `<span class="visual-block draft">SWA 块 ${i + 1}</span>`).join('')}</div>
-      <p class="caption">草稿块使用独立块表。每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${draftLayers} 层 K/V，${swa.kvHeads} 个 KV 头 / 卡，BF16。</p>
-    </div>` : ''}
     ${pageDetails ? '' : `<details class="visual-block-detail" open><summary>单卡页内字节比例</summary>${renderBlockZoom(value)}</details>`}`;
   if (pageDetails) layoutVisual.append(pageDetails);
   const scroller = layoutVisual.querySelector('.visual-block-scroll');
@@ -716,6 +728,10 @@ layoutVisual.addEventListener('click', (event) => {
     selectMlaId(Number(id.dataset.mlaId));
     return;
   }
+  if (event.target.closest('[data-swa-pool]')) {
+    layoutVisual.querySelector('.swa-pool-map').scrollIntoView({ block: 'nearest', inline: 'end' });
+    return;
+  }
   const jump = event.target.closest('[data-block-group]');
   if (!jump) return;
   const scroller = layoutVisual.querySelector('.visual-block-scroll');
@@ -739,7 +755,7 @@ function openDetail(row) {
   const config = current;
   const value = calculateRequest(row);
   byId('detail-title').textContent = `${memory(value.bytes)} / 卡`;
-  const draftLabel = value.swa ? ` · BF16 窗口 ${value.swa.window} token · ${value.swa.blocks} 个独立块` : value.pages.draft ? ` · 草稿 KV ${config.draftDtype}` : '';
+  const draftLabel = value.swa ? ` · ${value.swa.dtype} 窗口 ${value.swa.window} token · ${value.swa.blocks} 个独立块` : value.pages.draft ? ` · 草稿 KV ${config.draftDtype}` : '';
   const indexLabel = value.pages.index ? ` · Indexer ${config.indexDtype}` : '';
   byId('detail-caption').textContent = `${modelChoice.selectedOptions[0].textContent} · ${hardware.selectedOptions[0].textContent} · ${requestAt(row).label} · ${topology(config)} · ${weightLabel(config.weight)} · ${describe(config, value)} · block ${blockInputPrefix(value)}${value.localBlock} token / 卡 · MLA ${config.mlaDtype}${indexLabel}${draftLabel}`;
   byId('detail-rows').innerHTML = `<p class="caption">单卡占用按模型估算。 ${evidenceMarkup(value)}。 ${lengthEvidence(row)}</p>
@@ -810,6 +826,7 @@ byId('copy-parallel-link').addEventListener('click', async () => {
   if (current.modelId === 'k31' && current.draftKind === 'gqa' && validSwaWindow(current.swaWindow)) {
     url.searchParams.set('swa-window', current.swaWindow);
     url.searchParams.set('swa-blocks', current.swaBlocks);
+    url.searchParams.set('swa-dtype', current.swaDtype);
   }
   const custom = requestAt(customRow);
   if (custom) {
@@ -832,7 +849,7 @@ byId('copy-parallel-link').addEventListener('click', async () => {
 });
 byId('gqa-draft-layer-count').textContent = `${k3Preset.gqaDraftLayers} 层（固定）`;
 swaWindowInput.addEventListener('input', render);
-for (const control of [weight, scenario, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers, swaBlocksInput]) control.addEventListener('change', render);
+for (const control of [weight, scenario, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers, swaBlocksInput, swaDtypeInput]) control.addEventListener('change', render);
 for (const input of draftKinds) input.addEventListener('change', () => {
   draftSpecByKind[current.draftKind] = spec.value;
   spec.value = draftSpecByKind[input.value] ?? spec.value;
