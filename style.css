@@ -625,20 +625,6 @@ thead th {
   font-variant-numeric: tabular-nums;
 }
 
-.allocation-block-count {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: .2rem .7rem;
-  margin: 0;
-  padding-bottom: .5rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.allocation-block-count span {
-  color: var(--muted);
-}
-
 .allocation-formula small,
 .block-path small,
 .space-guide small {

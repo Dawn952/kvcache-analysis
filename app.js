@@ -433,8 +433,11 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
     ? `${poolLayers} 层槽 × ${fmt.format(pages.main)} B`
     : `${mainLayers} × ${fmt.format(pages.main)} B（MLA / KDA） + ${mainLayers} × ${fmt.format(pages.index)} B（Indexer）${pages.draft ? ` + ${draftLayers} × ${fmt.format(pages.draft)} B（Draft）` : ''}`;
   return `<div class="allocation-formula">
-    ${swa ? `<p class="allocation-block-count"><strong>共 ${fmt.format(poolIds + swa.blocks)} 块</strong><span>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</span></p>` : ''}
-    <div><strong>${swa ? `(${poolIds} + ${swa.blocks}) 块` : `${poolIds} 个池块 ID`}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}${swa ? ` + ${swa.blocks} SWA 草稿` : ''}</small></div>
+    <div>
+      <strong>${swa ? `${fmt.format(poolIds + swa.blocks)} 块` : `${poolIds} 个池块 ID`}</strong>
+      ${swa ? `<small>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</small>` : ''}
+      <small>${swa ? '主池含 ' : ''}${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small>
+    </div>
     <span aria-hidden="true">×</span>
     <div><strong>${fmt.format(bytesPerId)} B / ${swa ? '块' : 'ID'} / 卡</strong><small>${swa ? '统一计费块宽，取主块层页与草稿 K/V 字节数中的较大值' : perId}</small></div>
     <span aria-hidden="true">=</span>
