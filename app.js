@@ -422,12 +422,23 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
   </div>`;
 }
 
+function renderSwaPoolTable(swa, detailed = false) {
+  const layerBytes = swa.bytesPerBlock / draftLayers;
+  const cell = detailed ? `K/V · ${fmt.format(layerBytes)} B` : 'K/V';
+  return `<table${detailed ? ' class="pool-map"' : ''} aria-label="独立 GQA-SWA 草稿块池">
+    <caption>独立 GQA-SWA 草稿块</caption>
+    <thead><tr><th scope="col">草稿层</th>${Array.from({ length: swa.blocks }, (_, index) => `<th scope="col">块 ${index + 1}</th>`).join('')}</tr></thead>
+    <tbody>${Array.from({ length: draftLayers }, (_, layer) => `<tr><th scope="row">第 ${layer} 层</th>${`<td class="draft">${cell}</td>`.repeat(swa.blocks)}</tr>`).join('')}</tbody>
+    ${detailed ? `<tfoot><tr><th scope="row">每块合计 / 卡</th>${`<td>${fmt.format(swa.bytesPerBlock)} B</td>`.repeat(swa.blocks)}</tr></tfoot>` : ''}
+  </table>`;
+}
+
 function renderLayout(value) {
   const gqa = Boolean(value.draftInfo?.ids);
   const mlaDraft = value.draftInfo?.kind === 'MLA';
   const separateDraftIds = value.draftInfo?.ids ?? 0;
   const groups = Array.from({ length: stateGroups }, (_, index) => index);
-  const { pages, regions } = value;
+  const { pages, regions, swa } = value;
   const stateCount = `${value.stateCopies} 块`;
   const blockMarks = (count) => `<span class="block-marks" aria-hidden="true">${'<i></i>'.repeat(Math.min(count, 12))}${count > 12 ? '<b>…</b>' : ''}</span>`;
   const mainSlots = Array.from({ length: mainLayers }, (_, slot) => {
@@ -463,13 +474,17 @@ function renderLayout(value) {
       ${pages.index ? `<tbody>${sideRow('Indexer', mainLayers, 'indexer', `${current.indexDtype} K${current.indexDtype === 'BF16' ? '' : ' + scale'}`)}${pages.draft ? sideRow('Draft', draftLayers, 'draft', `${current.draftDtype} MLA KV`) : ''}</tbody>` : ''}
       ${mlaDraft ? `<tbody>${Array.from({ length: value.draftInfo.layers }, (_, i) => `<tr><th scope="row">第 ${mainLayers + i} 行</th><td class="draft">MLA Draft 第 ${i} 层</td>${groups.map(() => '<td class="empty">空槽</td>').join('')}</tr>`).join('')}</tbody>` : ''}
     </table></div>
-    <h3>一个池 block 的显存怎么算</h3>
+    <h3>${swa ? '每个主池块的显存' : '一个池 block 的显存怎么算'}</h3>
     <div class="scroll"><table class="pool-map" aria-label="单池 block 显存分项"><thead><tr><th scope="col">区域</th><th scope="col">物理页数 × 每页字节</th><th scope="col">每个池 ID</th></tr></thead><tbody>
       <tr><th scope="row">${gqa ? 'MLA / KDA / GQA Draft 共用池' : 'MLA / KDA'}</th><td>${mainLayers} × ${fmt.format(pages.main)} B</td><td>${memory(regions.main)}</td></tr>
       ${pages.index ? `<tr><th scope="row">Indexer</th><td>${mainLayers} × ${fmt.format(pages.index)} B</td><td>${memory(regions.index)}</td></tr>` : ''}
       ${regions.draft ? `<tr><th scope="row">Draft</th><td>${value.draftInfo?.layers ?? draftLayers} × ${fmt.format(pages.draft)} B</td><td>${memory(regions.draft)}</td></tr>` : ''}
-    </tbody></table></div>
-    <p class="caption">MLA 历史块数按逻辑覆盖取整，投机预留受本档 <code>max-model-len</code> 限制。KDA 每组常驻 1 个运行状态块，RecoverSSM 关闭时再计 <code>spec_num</code> 个投机状态块。</p>`;
+    </tbody>${swa ? `<tfoot><tr><th scope="row">主块合计 / 卡</th><td>${fmt.format(value.bytesPerId)} B</td><td>${memory(value.bytesPerId)}</td></tr></tfoot>` : ''}</table></div>
+    <p class="caption">MLA 历史块数按逻辑覆盖取整，投机预留受本档 <code>max-model-len</code> 限制。KDA 每组常驻 1 个运行状态块，RecoverSSM 关闭时再计 <code>spec_num</code> 个投机状态块。</p>
+    ${swa ? `<h3>草稿池存储行与显存</h3>
+      <div class="scroll">${renderSwaPoolTable(swa, true)}</div>
+      <p class="caption">每层每块按 ${fmt.format(swa.tokensPerBlock)} token × 2 (K/V) × ${swa.kvHeads} 个 KV 头 × ${swa.headDim} 维 × ${swa.elementBytes} B（${swa.dtype}）计算。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
+      <p class="caption">单请求 / 卡：${value.historyIds + value.stateIds} 个主块 × ${fmt.format(value.bytesPerId)} B + ${swa.blocks} 个独立 SWA 块 × ${fmt.format(swa.bytesPerBlock)} B = <strong>${fmt.format(value.bytes)} B（${memory(value.bytes)}）</strong>。</p>` : ''}`;
 }
 
 function sampleBlockIds(count, active = 0) {
@@ -571,11 +586,7 @@ function renderLayoutVisual(value, focusBlock = false) {
           .map((slot) => renderRow(region, slot)).join('')}</tbody>`).join('')}
       </table>
       ${swa ? `<div class="swa-pool-map">
-        <table aria-label="独立 GQA-SWA 草稿块池">
-          <caption>独立 GQA-SWA 草稿块</caption>
-          <thead><tr><th scope="col">草稿层</th>${Array.from({ length: swa.blocks }, (_, index) => `<th scope="col">块 ${index + 1}</th>`).join('')}</tr></thead>
-          <tbody>${Array.from({ length: draftLayers }, (_, layer) => `<tr><th scope="row">第 ${layer} 层</th>${'<td class="draft">K/V</td>'.repeat(swa.blocks)}</tr>`).join('')}</tbody>
-        </table>
+        ${renderSwaPoolTable(swa)}
         <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : swa.blocks === 3 ? '申请／释放' : '驻留 2 块'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
         <p class="caption">每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${swa.kvHeads} 个 KV 头 / 卡。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
       </div></div>` : ''}
