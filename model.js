@@ -112,10 +112,10 @@
     const bytesPerId = mainRegion + indexRegion + draftRegion;
     let swa;
     if (useSwa) {
-      // The independent draft block budgets one local window, aligned to the kernel tile.
+      // The draft pool uses the effective main-attention page size in tokens per card.
       const kvHeads = Math.max(1, 16 / tp);
       const headDim = 64;
-      const tokensPerBlock = Math.ceil(swaWindow / mlaKernelBlock) * mlaKernelBlock;
+      const tokensPerBlock = localBlock;
       const elementBytes = swaDtype === 'FP8' ? 1 : 2;
       const bytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * elementBytes;
       swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, dtype: swaDtype, elementBytes,
@@ -146,7 +146,7 @@
     ];
     if (swa) rows.push({
       name: '独立 GQA-SWA Draft KV', bytes: swa.bytes,
-      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。按每卡完整窗口估算，草稿 TP 与主模型相同。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
+      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。每块的 token 数对齐主 Attention 的生效单卡页，草稿 TP 与主模型相同。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
       formula: `${swa.blocks} 块 × ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B`,
       tags: ['DSpark', 'SWA', `TP${tp}`],
     });
