@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Kimi K3.1 的历史与 KDA 状态缓存如何共用空闲块池，以及页槽复用的空间成本。">
-  <title>Kimi K3.1的KVCache布局原理计算 · KVCache 对比台</title>
+  <title>Kimi K3.1的KVCache布局原理计算 · KVCache 分析</title>
   <link rel="stylesheet" href="style.css?v=36">
   <link rel="stylesheet" href="lbnhc-design/article.css?v=e03c120b27f4">
 </head>
 <body>
 <main class="design-page">
-  <nav class="design-nav" aria-label="KVCache 对比台">
-    <a href="index.html">KVCache 对比台</a>
-    <a href="lbnhc-design/lbnhc-public.zip?v=ff809c23c1a0">下载完整图文和计算附件</a>
+  <nav class="design-nav" aria-label="KVCache 分析">
+    <a href="index.html">KVCache 分析</a>
+    <a href="lbnhc-design/lbnhc-public.zip?v=f2e5fe55f881">下载完整图文和计算附件</a>
   </nav>
   <article>
 <h1 id="kimi-k31-的-lbnhc-缓存布局">Kimi K3.1的KVCache布局原理计算</h1>
@@ -215,7 +215,7 @@ recurrent： 形状 (12, 128, 128)，FP32
 <p><strong>固定配额下第三条短请求缺状态页，共享池按常态合计只需 12 个 ID。</strong> 此处按请求历史彼此独立计算，遇到换页边界还需计入临时 ID。</p>
 <hr />
 <p>本文算例可用随文脚本离线复算，参数和运行方法见<a href="lbnhc-design/public/README.html">计算附件</a>。</p>
-<p>对比台可以调整请求长度、并行配置和缓存格式。用本文配置打开时，「单请求显存」显示约 505.97 MiB／卡，按请求私有块计算。加上全池唯一的 null 块（36.141 MiB／卡），就是正文的常态预算。<a href="index.html?scenario=custom&amp;model=k31&amp;platform=a5&amp;dp=4&amp;tp=8&amp;dcp=8&amp;block=768&amp;spec=3&amp;draft=1&amp;recover=1&amp;input=131072">用本文配置打开 KVCache 对比台</a></p>
+<p>分析页面可以调整请求长度、并行配置和缓存格式。用本文配置打开时，「单请求显存」显示约 505.97 MiB／卡，按请求私有块计算。加上全池唯一的 null 块（36.141 MiB／卡），就是正文的常态预算。<a href="index.html?scenario=custom&amp;model=k31&amp;platform=a5&amp;dp=4&amp;tp=8&amp;dcp=8&amp;block=768&amp;spec=3&amp;draft=1&amp;recover=1&amp;input=131072">用本文配置打开 KVCache 分析</a></p>
   </article>
 </main>
 </body>

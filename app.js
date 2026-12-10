@@ -220,7 +220,7 @@ function selectModel(preferredHardware = hardware.value) {
   const modelName = modelChoice.selectedOptions[0].textContent;
   hardware.replaceChildren(...Object.keys(platforms).map(id => new Option(platforms[id].name, id)));
   if (Object.hasOwn(platforms, preferredHardware)) hardware.value = preferredHardware;
-  byId('page-title').textContent = document.title = `${modelName} KVCache 对比台`;
+  byId('page-title').textContent = document.title = `${modelName} KVCache 分析`;
   byId('layout-title').textContent = `${modelName} 的 LBNHC 布局`;
   byId('attention-options-title').textContent = k3 ? 'MLA 历史缓存' : 'DSA 稀疏注意力';
   byId('index-dtype-field').hidden = k3;
