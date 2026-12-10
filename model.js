@@ -117,9 +117,10 @@
       const headDim = 64;
       const tokensPerBlock = localBlock;
       const elementBytes = swaDtype === 'FP8' ? 1 : 2;
-      const bytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * elementBytes;
+      const kvBytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * elementBytes;
+      const allocatedBytesPerBlock = Math.max(bytesPerId, kvBytesPerBlock);
       swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, dtype: swaDtype, elementBytes,
-        bytesPerBlock, bytes: swaBlocks * bytesPerBlock };
+        kvBytesPerBlock, bytesPerBlock: allocatedBytesPerBlock, bytes: swaBlocks * allocatedBytesPerBlock };
     }
     const rows = [
       { name: 'DSA MLA KV', bytes: historyIds * mainRegion,
@@ -145,9 +146,9 @@
         formula: `${stateIds} 状态 ID × (${indexRegion} B Indexer${draftPage ? ` + ${draftRegion} B draft` : ''})`, tags: ['DSpark', 'RecoverSSM'] },
     ];
     if (swa) rows.push({
-      name: '独立 GQA-SWA Draft KV', bytes: swa.bytes,
-      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。每块的 token 数对齐主 Attention 的生效单卡页，草稿 TP 与主模型相同。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
-      formula: `${swa.blocks} 块 × ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B`,
+      name: 'GQA-SWA 草稿块显存', bytes: swa.bytes,
+      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。草稿 TP 与主模型相同。每块 K/V 内容为 ${swa.kvBytesPerBlock} B，容量估算按 ${swa.bytesPerBlock} B 计费，其中预留余量 ${swa.bytesPerBlock - swa.kvBytesPerBlock} B。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
+      formula: `${swa.blocks} 块 × max(主池块 ${bytesPerId} B, 草稿 K/V ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B)`,
       tags: ['DSpark', 'SWA', `TP${tp}`],
     });
     const bytes = (historyIds + stateIds) * bytesPerId + (swa?.bytes ?? 0);

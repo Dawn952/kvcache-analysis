@@ -301,7 +301,7 @@ function render() {
   byId('swa-fields').hidden = !useSwa;
   swaWindowInput.setAttribute('aria-invalid', String(!validWindow && Boolean(swaWindowInput.value)));
   byId('draft-layout-note').hidden = !k3 && !useSwa;
-  byId('draft-layout-note').textContent = useSwa ? '草稿池独立分配，每块的 token 数对齐主 Attention 的生效单卡页。'
+  byId('draft-layout-note').textContent = useSwa ? '草稿池独立展示。估算显存时，草稿每块至少计一个主池整块。'
     : mla ? '沿用主模型的历史池块 ID，草稿层接在 MLA 层之后。'
     : '使用独立的历史块表。Ascend 的 GQA 布局按容量推算。';
   recover.disabled = !draftEnabled;
@@ -432,25 +432,27 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
   const perId = poolLayers
     ? `${poolLayers} 层槽 × ${fmt.format(pages.main)} B`
     : `${mainLayers} × ${fmt.format(pages.main)} B（MLA / KDA） + ${mainLayers} × ${fmt.format(pages.index)} B（Indexer）${pages.draft ? ` + ${draftLayers} × ${fmt.format(pages.draft)} B（Draft）` : ''}`;
-  return `<div class="allocation-formula${swa ? ' has-swa' : ''}">
+  const sameRate = swa?.bytesPerBlock === bytesPerId;
+  return `<div class="allocation-formula${swa && !sameRate ? ' has-swa' : ''}">
     ${swa ? `<p class="allocation-block-count"><strong>共 ${fmt.format(poolIds + swa.blocks)} 块</strong><span>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</span></p>` : ''}
-    <div><strong>${poolIds} 个${swa ? '主池块 ID' : '池块 ID'}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small></div>
+    <div><strong>${sameRate ? `(${poolIds} + ${swa.blocks}) 块` : `${poolIds} 个${swa ? '主池块 ID' : '池块 ID'}`}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}${sameRate ? ` + ${swa.blocks} SWA 草稿` : ''}</small></div>
     <span aria-hidden="true">×</span>
     <div><strong>${fmt.format(bytesPerId)} B / ID / 卡</strong><small>${perId}</small></div>
-    ${swa ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} 个 SWA 草稿块 × ${fmt.format(swa.bytesPerBlock)} B / 块</small></div>` : ''}
+    ${swa && !sameRate ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} 个 SWA 草稿块 × ${fmt.format(swa.bytesPerBlock)} B / 块</small></div>` : ''}
     <span aria-hidden="true">=</span>
     <strong class="formula-total">${memory(bytes)} / 卡</strong>
   </div>`;
 }
 
 function renderSwaPoolTable(swa, detailed = false) {
-  const layerBytes = swa.bytesPerBlock / draftLayers;
+  const layerBytes = swa.kvBytesPerBlock / draftLayers;
+  const reserveBytes = swa.bytesPerBlock - swa.kvBytesPerBlock;
   const cell = detailed ? `K/V · ${fmt.format(layerBytes)} B` : 'K/V';
   return `<table${detailed ? ' class="pool-map"' : ''} aria-label="独立 GQA-SWA 草稿块池">
     <caption>独立 GQA-SWA 草稿块</caption>
     <thead><tr><th scope="col">草稿层</th>${Array.from({ length: swa.blocks }, (_, index) => `<th scope="col">块 ${index + 1}</th>`).join('')}</tr></thead>
     <tbody>${Array.from({ length: draftLayers }, (_, layer) => `<tr><th scope="row">第 ${layer} 层</th>${`<td class="draft">${cell}</td>`.repeat(swa.blocks)}</tr>`).join('')}</tbody>
-    ${detailed ? `<tfoot><tr><th scope="row">每块合计 / 卡</th>${`<td>${fmt.format(swa.bytesPerBlock)} B</td>`.repeat(swa.blocks)}</tr></tfoot>` : ''}
+    ${detailed ? `<tfoot>${reserveBytes ? `<tr><th scope="row">每块预留余量 / 卡</th>${`<td>${fmt.format(reserveBytes)} B</td>`.repeat(swa.blocks)}</tr>` : ''}<tr><th scope="row">每块计费 / 卡</th>${`<td>${fmt.format(swa.bytesPerBlock)} B</td>`.repeat(swa.blocks)}</tr></tfoot>` : ''}
   </table>`;
 }
 
@@ -505,7 +507,7 @@ function renderLayout(value) {
     ${swa ? `<h3>草稿池存储行与显存</h3>
       <div class="scroll">${renderSwaPoolTable(swa, true)}</div>
       <p class="caption">每块对齐主 Attention 的生效单卡页。每层每块按 ${fmt.format(swa.tokensPerBlock)} token × 2 (K/V) × ${swa.kvHeads} 个 KV 头 × ${swa.headDim} 维 × ${swa.elementBytes} B（${swa.dtype}）计算。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
-      <p class="caption">单请求 / 卡：${value.historyIds + value.stateIds} 个主块 × ${fmt.format(value.bytesPerId)} B + ${swa.blocks} 个独立 SWA 块 × ${fmt.format(swa.bytesPerBlock)} B = <strong>${fmt.format(value.bytes)} B（${memory(value.bytes)}）</strong>。</p>` : ''}`;
+      <p class="caption">草稿块按主池块和草稿 K/V 两者中较大的字节数计费。草稿池合计 <strong>${memory(swa.bytes)} / 卡</strong>。</p>` : ''}`;
 }
 
 function sampleBlockIds(count, active = 0) {
@@ -609,7 +611,7 @@ function renderLayoutVisual(value, focusBlock = false) {
       ${swa ? `<div class="swa-pool-map">
         ${renderSwaPoolTable(swa)}
         <p class="caption">窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : swa.blocks === 3 ? '申请／释放' : '驻留 2 块'}<br><strong>${memory(swa.bytes)} / 卡</strong> · ${swa.dtype}</p>
-        <p class="caption">每块 ${fmt.format(swa.tokensPerBlock)} token / 卡，与主 Attention 单卡页对齐。每卡 ${swa.kvHeads} 个 KV 头。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
+        <p class="caption">每块 ${fmt.format(swa.tokensPerBlock)} token / 卡，与主 Attention 单卡页对齐。计费 ${fmt.format(swa.bytesPerBlock)} B / 块。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
       </div></div>` : ''}
     </div>
     <p class="caption">省略号表示中间块。示例池块号可以跳号。斜纹表示空槽，虚线表示投机状态。</p>
