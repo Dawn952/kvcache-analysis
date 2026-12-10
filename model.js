@@ -31,6 +31,8 @@
   const stateGroups = 3;
   const layersPerStateGroup = stateLayers / stateGroups;
   const draftLayers = 5;
+  const defaultSwaWindow = 2048;
+  const validSwaWindow = size => Number.isInteger(size) && size >= 1 && size <= maxBlock;
   const dim = 128;
   const k3Preset = { mlaDraftLayerOptions: [3, 5], gqaDraftLayers: 5, gqaKvHeads: 16, gqaHeadDim: 64 };
   const k3Platforms = {
@@ -64,7 +66,8 @@
   function calculate(input, { platform = 'a5', weight = platforms[platform]?.weights[0], dcp, recover, spec,
     customParallel = false, dp = 4, tp = platforms[platform]?.tp, nodes = 8, generation = Ki,
     requestedBlock = defaultBlock, mlaDtype = platforms[platform]?.cacheDtype,
-    indexDtype = platforms[platform]?.cacheDtype, draftDtype = 'BF16' }) {
+    indexDtype = platforms[platform]?.cacheDtype, draftDtype = 'BF16', draftKind = 'mla',
+    swaWindow = defaultSwaWindow, swaBlocks = 1 }) {
     const preset = platforms[platform];
     const validParallel = customParallel
       ? validCustomParallel(platform, dp, tp, dcp, nodes)
@@ -79,6 +82,9 @@
     if (!Number.isInteger(spec) || spec < 0 || spec > 7) throw new RangeError('spec_num 须为 0 至 7 的整数');
     if (recover && spec === 0) throw new RangeError('RecoverSSM 需要开启 DSpark');
     if (!validBlockSize(requestedBlock)) throw new RangeError('请求页大小须为 128 的整数倍且不超过 1M token');
+    if (draftKind !== 'mla' && draftKind !== 'gqa') throw new RangeError('不支持此 Draft 类型');
+    const useSwa = spec > 0 && draftKind === 'gqa';
+    if (useSwa && (!validSwaWindow(swaWindow) || ![1, 3].includes(swaBlocks))) throw new RangeError('SWA 窗口或块数无效');
 
     const { heads, recurrent, conv, state } = kdaGeometry(tp, spec);
     const mla = mlaFormats[mlaDtype];
@@ -97,11 +103,20 @@
     const stateIds = stateCopies * stateGroups;
     const mainPage = localBlock * mla.tokenBytes;
     const indexPage = localBlock * indexer.tokenBytes;
-    const draftPage = spec ? localBlock * draftTokenBytes : 0;
+    const draftPage = spec && !useSwa ? localBlock * draftTokenBytes : 0;
     const mainRegion = mainLayers * mainPage;
     const indexRegion = mainLayers * indexPage;
     const draftRegion = draftLayers * draftPage;
     const bytesPerId = mainRegion + indexRegion + draftRegion;
+    let swa;
+    if (useSwa) {
+      // The independent draft block budgets one local window, aligned to the kernel tile.
+      const kvHeads = Math.max(1, 16 / tp);
+      const headDim = 64;
+      const tokensPerBlock = Math.ceil(swaWindow / mlaKernelBlock) * mlaKernelBlock;
+      const bytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * 2;
+      swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, bytesPerBlock, bytes: swaBlocks * bytesPerBlock };
+    }
     const rows = [
       { name: 'DSA MLA KV', bytes: historyIds * mainRegion,
         shape: `${mla.shape} = ${mla.tokenBytes} B / token / 层`,
@@ -109,9 +124,9 @@
       { name: 'DSA Indexer K', bytes: historyIds * indexRegion,
         shape: `${indexer.shape} = ${indexer.tokenBytes} B / token / 层`,
         formula: `${historyIds} 历史 ID × 24 层 × ${localBlock} 本地 token × ${indexer.tokenBytes} B`, tags: ['DCP', 'DSpark'] },
-      { name: 'DSpark draft MLA KV', bytes: historyIds * draftRegion,
+      ...(!useSwa ? [{ name: 'DSpark draft MLA KV', bytes: historyIds * draftRegion,
         shape: spec ? `(512 latent + 64 RoPE) × ${draftDtype} = ${draftTokenBytes} B / token / 层${draftDtype === 'BF16' ? '' : '（C8 容量估算，静态 scale 另计）'}` : 'DSpark 关闭，草稿缓存区域为 0 B',
-        formula: `${historyIds} 历史 ID × ${spec ? 5 : 0} 层 × ${localBlock} 本地 token × ${draftTokenBytes} B`, tags: ['DCP', 'DSpark'] },
+        formula: `${historyIds} 历史 ID × ${spec ? 5 : 0} 层 × ${localBlock} 本地 token × ${draftTokenBytes} B`, tags: ['DCP', 'DSpark'] }] : []),
       { name: 'KDA 状态内容', bytes: stateLayers * stateCopies * state,
         shape: `[${heads},128,128] FP32 + [${3 + spec},3,${heads},128] BF16 = ${state} B / 层 / 份`,
         formula: `69 层 × ${stateCopies} 份 × (${recurrent} B recurrent + ${conv} B conv)`, tags: [`TP${tp}`, 'DSpark', 'RecoverSSM'] },
@@ -121,15 +136,21 @@
       { name: 'KDA 池块在共用区的空层槽', bytes: stateIds * mainPage,
         shape: 'MLA / KDA 共用区为每个池块 ID 分配 24 层页。每个 KDA 组只使用其中 23 层，其余 1 层计入分配占用。',
         formula: `${stateIds} 状态 ID × (24 − 23) 槽 × ${mainPage} B` , tags: ['RecoverSSM'] },
-      { name: spec ? 'KDA 池块的空 Indexer / Draft 页' : 'KDA 池块的空 Indexer 页', bytes: stateIds * (indexRegion + draftRegion),
-        shape: `KDA 的池块 ID 在独立的 Indexer${spec ? ' 与 Draft' : ''} 区也有预留页。它们没有写入内容，仍计入分配占用。`,
-        formula: `${stateIds} 状态 ID × (${indexRegion} B Indexer + ${draftRegion} B draft)`, tags: ['DSpark', 'RecoverSSM'] },
+      { name: draftPage ? 'KDA 池块的空 Indexer / Draft 页' : 'KDA 池块的空 Indexer 页', bytes: stateIds * (indexRegion + draftRegion),
+        shape: `KDA 的池块 ID 在独立的 Indexer${draftPage ? ' 与 Draft' : ''} 区也有预留页。它们没有写入内容，仍计入分配占用。`,
+        formula: `${stateIds} 状态 ID × (${indexRegion} B Indexer${draftPage ? ` + ${draftRegion} B draft` : ''})`, tags: ['DSpark', 'RecoverSSM'] },
     ];
-    const bytes = (historyIds + stateIds) * bytesPerId;
+    if (swa) rows.push({
+      name: '独立 GQA-SWA Draft KV', bytes: swa.bytes,
+      shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] BF16。按每卡完整窗口估算，草稿 TP 与主模型相同。`,
+      formula: `${swa.blocks} 块 × ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × 2 B`,
+      tags: ['DSpark', 'SWA', `TP${tp}`],
+    });
+    const bytes = (historyIds + stateIds) * bytesPerId + (swa?.bytes ?? 0);
     if (rows.reduce((sum, row) => sum + row.bytes, 0) !== bytes) throw new Error('分项与整页计费不一致');
     const pages = { main: mainPage, index: indexPage, draft: draftPage, conv, recurrent, state, padding: mainPage - state };
     const regions = { main: mainRegion, index: indexRegion, draft: draftRegion };
-    return { input, limit, coverage, historyIds, stateCopies, stateIds, bytesPerId, pages, regions, rows, bytes,
+    return { input, limit, coverage, historyIds, stateCopies, stateIds, bytesPerId, pages, regions, rows, bytes, swa,
       requestedBlock, ...block };
   }
 
@@ -224,19 +245,20 @@
     const totalBlocks = Math.floor(budgetBytes / bytesPerId);
     const blocksPerRequest = historyIds + stateIds + (draftInfo?.ids ?? 0);
     const privateBlocks = blocksPerRequest - sharedBlocks;
-    const withoutSharing = Math.floor(totalBlocks / blocksPerRequest);
+    const privateBytes = privateBlocks * bytesPerId + (value.swa?.bytes ?? 0);
+    const withoutSharing = Math.floor(budgetBytes / (blocksPerRequest * bytesPerId + (value.swa?.bytes ?? 0)));
     // A prefix contributes shared pages only when at least one active request uses it.
     const count = withoutSharing < prefixCount ? withoutSharing
-      : Math.floor((totalBlocks - prefixCount * sharedBlocks) / privateBlocks);
+      : Math.floor((budgetBytes - prefixCount * sharedBlocks * bytesPerId) / privateBytes);
     const activePrefixes = sharedBlocks ? Math.min(prefixCount, count) : 0;
     const usedBlocks = count * privateBlocks + activePrefixes * sharedBlocks;
     return { count, withoutSharing, sharedBlocks, privateBlocks, activePrefixes, totalBlocks,
-      usedBytes: usedBlocks * bytesPerId };
+      usedBytes: usedBlocks * bytesPerId + count * (value.swa?.bytes ?? 0) };
   }
 
   const model = { Ki, inputs, defaultBlock, blockOptions, maxBlock, validBlockSize, platforms, mlaKernelBlock, mainLayers, stateGroups, layersPerStateGroup,
     draftLayers, k3Preset, k3Platforms, instanceNodes, customTpOptions, customDcpOptions, validCustomParallel,
-    gqaFitsK3Page, gqaDcpFitsK3, calculate, calculateK3, estimateCapacity };
+    gqaFitsK3Page, gqaDcpFitsK3, defaultSwaWindow, validSwaWindow, calculate, calculateK3, estimateCapacity };
   if (typeof module !== 'undefined') module.exports = model;
   else root.KVCache = model;
 })(globalThis);

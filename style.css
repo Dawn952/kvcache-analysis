@@ -402,6 +402,30 @@ select:disabled {
   display: none;
 }
 
+#swa-fields[hidden] {
+  display: none;
+}
+
+#swa-fields {
+  margin-top: .55rem;
+}
+
+#swa-fields input {
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+}
+
+.swa-layout {
+  margin-top: 1rem;
+}
+
+.swa-layout .visual-block {
+  width: auto;
+  min-height: 2rem;
+  padding: .25rem .6rem;
+}
+
 .draft-note {
   color: var(--muted);
   font-size: .85rem;
@@ -572,6 +596,12 @@ thead th {
   border-radius: .55rem;
   background: #0d1726;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 721px) {
+  .allocation-formula.has-swa {
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1.7fr) auto minmax(0,1.1fr) auto minmax(0,.85fr);
+  }
 }
 
 .allocation-formula small,

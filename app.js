@@ -2,7 +2,7 @@
 
 const { Ki, inputs, defaultBlock, blockOptions, maxBlock, validBlockSize, platforms, mlaKernelBlock, mainLayers, stateGroups, layersPerStateGroup, draftLayers,
   k3Preset, k3Platforms, instanceNodes, customTpOptions, customDcpOptions, validCustomParallel, gqaFitsK3Page, gqaDcpFitsK3,
-  estimateCapacity,
+  estimateCapacity, defaultSwaWindow, validSwaWindow,
   calculate: calculateK31, calculateK3 } = KVCache;
 const byId = (id) => document.getElementById(id);
 const modelChoice = byId('model');
@@ -25,6 +25,8 @@ const spec = byId('spec');
 const mlaDtype = byId('mla-dtype');
 const indexDtype = byId('index-dtype');
 const draftDtype = byId('draft-dtype');
+const swaWindowInput = byId('swa-window');
+const swaBlocksInput = byId('swa-blocks');
 const draftKinds = Array.from(document.querySelectorAll('input[name="draft-kind"]'));
 const mlaDraftLayers = byId('mla-draft-layers');
 const blockSize = byId('block-size');
@@ -72,12 +74,14 @@ function calculateRequest(row) {
   return calculate(input, { ...current, generation });
 }
 
-function describe({ recover: enabled, spec: count }, { draftInfo }) {
-  const draftLabel = count ? `${draftInfo?.kind ?? 'MLA'} ${draftInfo?.layers ?? draftLayers} 层 / ${count} token` : '关';
+function describe({ recover: enabled, spec: count }, { draftInfo, swa }) {
+  const kind = swa ? 'GQA-SWA' : draftInfo?.kind ?? 'MLA';
+  const draftLabel = count ? `${kind} ${draftInfo?.layers ?? draftLayers} 层 / ${count} token` : '关';
   return `RecoverSSM ${enabled ? '开' : '关'} · DSpark ${draftLabel}`;
 }
 
 function geometryEvidence(value, config) {
+  if (value.swa) return { label: `GQA-SWA 独立块容量估算 · ${config.weight === 'native' ? '原生权重加载待验证' : 'A3/A5 部署待验证'}` };
   if (config.customParallel) {
     if (config.weight === 'native') return { label: '自定义并行策略 · 容量推算 · 原生权重加载待验证' };
     return { label: '自定义并行策略 · 容量推算 · 部署待验证' };
@@ -147,11 +151,12 @@ function applySharedParallel(query) {
   setOption(indexDtype, 'index');
   setOption(draftDtype, 'draftdtype');
   setOption(spec, 'spec');
-  if (modelChoice.value === 'k3') {
-    const kind = draftKinds.find(input => input.value === query.get('kind'));
-    if (kind) kind.checked = true;
-    setOption(mlaDraftLayers, 'layers');
-  }
+  const kind = draftKinds.find(input => input.value === query.get('kind'));
+  if (kind) kind.checked = true;
+  if (modelChoice.value === 'k3') setOption(mlaDraftLayers, 'layers');
+  const sharedWindow = Number(query.get('swa-window'));
+  if (validSwaWindow(sharedWindow)) swaWindowInput.value = String(sharedWindow);
+  setOption(swaBlocksInput, 'swa-blocks');
   if (query.has('draft')) draft.checked = query.get('draft') === '1';
   if (query.has('recover')) recover.checked = query.get('recover') === '1';
   const input = query.get('input');
@@ -219,6 +224,8 @@ function selectModel(preferredHardware = hardware.value) {
   byId('k3-method').hidden = !k3;
   byId('k31-method').hidden = k3;
   draftKinds[0].checked = true;
+  swaWindowInput.value = String(defaultSwaWindow);
+  swaBlocksInput.value = '1';
   selectPlatform();
 }
 
@@ -235,12 +242,15 @@ function render() {
   const nodes = customScenario && customNodes.value !== 'auto' ? Number(customNodes.value) : instanceNodes.at(-1);
   const cardsPerNode = platforms[platform].tp;
   const gqaDraft = k3 && !mla && draftEnabled;
+  const useSwa = !k3 && !mla && draftEnabled;
+  const swaWindow = swaWindowInput.valueAsNumber;
+  const validWindow = !useSwa || validSwaWindow(swaWindow);
   const validTopology = validCustomParallel(platform, dp, tp, dcp, nodes);
   const gqaIssue = gqaDraft && ((tp > 0 && !gqaFitsK3Page(tp)) || (dcp > 0 && !gqaDcpFitsK3(tp, dcp)));
   const useCustomBlock = blockSize.value === 'custom';
   const requestedBlock = useCustomBlock ? customBlockSize.valueAsNumber : Number(blockSize.value);
   const validBlock = validBlockSize(requestedBlock);
-  const pendingScenario = !validBlock || (customScenario && (!validTopology || gqaIssue));
+  const pendingScenario = !validBlock || !validWindow || (customScenario && (!validTopology || gqaIssue));
   byId('custom-block-field').hidden = !useCustomBlock;
   customBlockSize.setAttribute('aria-invalid', String(useCustomBlock && Boolean(customBlockSize.value) && !validBlock));
   byId('custom-parallel').hidden = !customScenario;
@@ -258,19 +268,22 @@ function render() {
   for (const option of spec.options) option.hidden = option.disabled = Number(option.value) > maxSpec;
   if (Number(spec.value) > maxSpec) spec.value = String(maxSpec);
   byId('draft-fields').hidden = !draftEnabled;
-  byId('draft-kind-field').hidden = !k3;
-  byId('draft-format').hidden = !k3 || !draftEnabled;
+  byId('gqa-kind-label').textContent = k3 ? 'GQA' : 'GQA-SWA';
+  byId('draft-format').hidden = !(k3 || useSwa) || !draftEnabled;
   byId('mla-draft-layers-field').hidden = !k3 || !mla;
-  byId('gqa-draft-layers-field').hidden = !k3 || mla;
-  byId('draft-dtype-field').hidden = k3;
-  byId('draft-layout-note').hidden = !k3;
-  byId('draft-layout-note').textContent = mla ? '沿用主模型的历史池块 ID，草稿层接在 MLA 层之后。'
+  byId('gqa-draft-layers-field').hidden = mla;
+  byId('draft-dtype-field').hidden = k3 || useSwa;
+  byId('swa-fields').hidden = !useSwa;
+  swaWindowInput.setAttribute('aria-invalid', String(!validWindow && Boolean(swaWindowInput.value)));
+  byId('draft-layout-note').hidden = !k3 && !useSwa;
+  byId('draft-layout-note').textContent = useSwa ? '草稿块独立分配。每卡按完整窗口估算，草稿 TP 沿用主模型。'
+    : mla ? '沿用主模型的历史池块 ID，草稿层接在 MLA 层之后。'
     : '使用独立的历史块表。Ascend 的 GQA 布局按容量推算。';
   recover.disabled = !draftEnabled;
   current = { modelId: modelChoice.value, draftKind: kind, mlaDraftLayerCount: Number(mlaDraftLayers.value), platform,
     weight: weight.value, customParallel: customScenario, dp, tp, dcp, nodes, recover: draftEnabled && recover.checked,
-    spec: draftEnabled ? Number(spec.value) : 0, requestedBlock,
-    mlaDtype: mlaDtype.value, indexDtype: indexDtype.value, draftDtype: draftDtype.value };
+    spec: draftEnabled ? Number(spec.value) : 0, requestedBlock, swaWindow, swaBlocks: Number(swaBlocksInput.value),
+    mlaDtype: mlaDtype.value, indexDtype: indexDtype.value, draftDtype: useSwa ? 'BF16' : draftDtype.value };
   byId('native-weight-note').hidden = current.weight !== 'native';
   byId('dtype-note').hidden = k3 || !hasAlternateDtype(current);
   byId('results-scope').hidden = pendingScenario;
@@ -278,6 +291,7 @@ function render() {
   customNote.hidden = !pendingScenario;
   if (pendingScenario) {
     if (!validBlock) customNote.textContent = `请输入 ${mlaKernelBlock}–${fmt.format(maxBlock)} token 的请求页大小，须为 ${mlaKernelBlock} 的整数倍。`;
+    else if (!validWindow) customNote.textContent = `SWA 窗口须为 1–${fmt.format(maxBlock)} token 的整数。`;
     else if (customDp.value && (!Number.isSafeInteger(dp) || dp < 1)) customNote.textContent = 'DP 须为正整数。';
     else if (dp > 0 && tp > 0 && dp > Math.floor(nodes * cardsPerNode / tp)) customNote.textContent = `DP × TP 超过 ${nodes} 机的 ${nodes * cardsPerNode} 卡上限。`;
     else if (gqaIssue) customNote.textContent = 'GQA Draft 须 TP ≥ 4。TP ≤ 16 时仅支持 DCP1，TP32 可选 DCP1 或 DCP2。';
@@ -362,7 +376,7 @@ function renderCapacity() {
       <div><small>DP${current.dp} 总计（各副本同分布）</small><strong>${total} 条</strong></div>
       <div><small>无前缀复用 / 副本</small><strong>${fmt.format(capacity.withoutSharing)} 条</strong></div>
     </div>
-    <p class="caption">${fmt.format(capacity.totalBlocks)} 个池块可用。每个活跃前缀共享 ${fmt.format(capacity.sharedBlocks)} 块，每条请求独占 ${fmt.format(capacity.privateBlocks)} 块。本档启用 ${fmt.format(capacity.activePrefixes)} 个共享前缀，单卡占用 ${memory(capacity.usedBytes)}。</p>`;
+    <p class="caption">${value.swa ? '按每卡总字节估算。' : `${fmt.format(capacity.totalBlocks)} 个池块可用。`}每个活跃前缀共享 ${fmt.format(capacity.sharedBlocks)} 块，每条请求独占 ${fmt.format(capacity.privateBlocks)} 块${value.swa ? `主块，另占 ${value.swa.blocks} 个独立 SWA 块` : ''}。本档启用 ${fmt.format(capacity.activePrefixes)} 个共享前缀，单卡占用 ${memory(capacity.usedBytes)}。</p>`;
 }
 
 function renderBlockSize({ requestedBlock, localBlock, upstreamQuantumBytes, alignmentMultiple, pages }) {
@@ -384,7 +398,7 @@ function renderBlockSize({ requestedBlock, localBlock, upstreamQuantumBytes, ali
   return `${requestedBlock} → <button type="button" class="explanation-toggle" aria-controls="block-adjustment" aria-expanded="${!blockAdjustment.hidden}">${effective}</button>`;
 }
 
-function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pages, bytes, bytesPerId }, explainStates = false) {
+function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pages, bytes, bytesPerId, swa }, explainStates = false) {
   const draftIds = draftInfo?.ids ?? 0;
   const copies = explainStates && stateCopies > 1
     ? `<button type="button" class="explanation-toggle" aria-label="解释每组为何有 ${stateCopies} 个状态块" aria-controls="kda-state-explanation" aria-expanded="false">${stateCopies}</button>`
@@ -392,10 +406,11 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
   const perId = poolLayers
     ? `${poolLayers} 层槽 × ${fmt.format(pages.main)} B`
     : `${mainLayers} × ${fmt.format(pages.main)} B（MLA / KDA） + ${mainLayers} × ${fmt.format(pages.index)} B（Indexer）${pages.draft ? ` + ${draftLayers} × ${fmt.format(pages.draft)} B（Draft）` : ''}`;
-  return `<div class="allocation-formula">
-    <div><strong>${historyIds + stateGroups * stateCopies + draftIds} 个池块 ID</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small></div>
+  return `<div class="allocation-formula${swa ? ' has-swa' : ''}">
+    <div><strong>${historyIds + stateGroups * stateCopies + draftIds} 个${swa ? '主池块 ID' : '池块 ID'}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}</small></div>
     <span aria-hidden="true">×</span>
     <div><strong>${fmt.format(bytesPerId)} B / ID / 卡</strong><small>${perId}</small></div>
+    ${swa ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} × ${fmt.format(swa.bytesPerBlock)} B 独立 SWA 块</small></div>` : ''}
     <span aria-hidden="true">=</span>
     <strong class="formula-total">${memory(bytes)} / 卡</strong>
   </div>`;
@@ -434,7 +449,7 @@ function renderLayout(value) {
       <div>第 0 个存储行用不同的池块 ID 分别存模型第 3 层的 MLA，以及第 0、1、2 层的 KDA。</div>
     </div>
     <div class="scroll"><table class="pool-map" aria-describedby="layout-reading-guide">
-      <caption>${current.modelId === 'k3' ? 'Kimi-K3 的物理存储行' : 'MLA / KDA 共用区，以及独立的 Indexer / Draft 区'}</caption>
+      <caption>${value.swa ? '主块：MLA / KDA 共用区与 Indexer 区' : current.modelId === 'k3' ? 'Kimi-K3 的物理存储行' : 'MLA / KDA 共用区，以及独立的 Indexer / Draft 区'}</caption>
       <thead><tr><th scope="col">存储行（L）</th><th scope="col">MLA 历史 · ${value.historyIds} 块${blockMarks(value.historyIds)}</th>${groups.map((group) => `<th scope="col">KDA ${group + 1} 组 · ${value.stateCopies} 块${blockMarks(value.stateCopies)}</th>`).join('')}${gqa ? `<th scope="col">GQA Draft · ${separateDraftIds} 块${blockMarks(separateDraftIds)}</th>` : ''}</tr></thead>
       <tbody>${mainSlots.slice(0, 3).join('')}<tr id="middle-slots-placeholder" ${showMiddleSlots ? 'hidden' : ''}><th scope="row">第 3–22 行</th><td colspan="${gqa ? 5 : 4}" class="empty"><button id="expand-middle-slots" type="button" class="layout-toggle" data-layout-panel="middle-slots" aria-controls="middle-slots" aria-expanded="false">展开第 3–22 行</button></td></tr></tbody>
       <tbody id="middle-slots" ${showMiddleSlots ? '' : 'hidden'}>${mainSlots.slice(3, -1).join('')}</tbody>
@@ -446,7 +461,7 @@ function renderLayout(value) {
     <div class="scroll"><table class="pool-map" aria-label="单池 block 显存分项"><thead><tr><th scope="col">区域</th><th scope="col">物理页数 × 每页字节</th><th scope="col">每个池 ID</th></tr></thead><tbody>
       <tr><th scope="row">${gqa ? 'MLA / KDA / GQA Draft 共用池' : 'MLA / KDA'}</th><td>${mainLayers} × ${fmt.format(pages.main)} B</td><td>${memory(regions.main)}</td></tr>
       ${pages.index ? `<tr><th scope="row">Indexer</th><td>${mainLayers} × ${fmt.format(pages.index)} B</td><td>${memory(regions.index)}</td></tr>` : ''}
-      ${pages.index || regions.draft ? `<tr><th scope="row">Draft</th><td>${pages.draft ? (value.draftInfo?.layers ?? draftLayers) : 0} × ${fmt.format(pages.draft)} B</td><td>${memory(regions.draft)}</td></tr>` : ''}
+      ${regions.draft ? `<tr><th scope="row">Draft</th><td>${value.draftInfo?.layers ?? draftLayers} × ${fmt.format(pages.draft)} B</td><td>${memory(regions.draft)}</td></tr>` : ''}
     </tbody></table></div>
     <p class="caption">MLA 历史块数按逻辑覆盖取整，投机预留受本档 <code>max-model-len</code> 限制。KDA 每组常驻 1 个运行状态块，RecoverSSM 关闭时再计 <code>spec_num</code> 个投机状态块。</p>`;
 }
@@ -457,7 +472,7 @@ function sampleBlockIds(count, active = 0) {
 }
 
 function renderLayoutVisual(value, focusBlock = false) {
-  const { historyIds, stateCopies, stateIds, pages, limit, coverage, draftInfo } = value;
+  const { historyIds, stateCopies, stateIds, pages, limit, coverage, draftInfo, swa } = value;
   const k3 = current.modelId === 'k3';
   const previousScroll = layoutVisual.querySelector('.visual-block-scroll')?.scrollLeft ?? 0;
   const pageDetails = focusBlock ? layoutVisual.querySelector('.visual-block-detail') : null;
@@ -563,6 +578,11 @@ function renderLayoutVisual(value, focusBlock = false) {
       </div>
       <strong>池块 ID 与地址递增 →</strong><span>相邻页起点相差 ${fmt.format(pages.main)} B</span>
     </div>
+    ${swa ? `<div class="block-zoom swa-layout">
+      <div class="byte-label"><strong>独立 GQA-SWA 草稿块</strong><span>窗口 ${fmt.format(swa.window)} token · ${swa.blocks === 1 ? '循环映射' : '申请／释放'} · ${memory(swa.bytes)} / 卡</span></div>
+      <div class="visual-block-strip">${Array.from({ length: swa.blocks }, (_, i) => `<span class="visual-block draft">SWA 块 ${i + 1}</span>`).join('')}</div>
+      <p class="caption">草稿块使用独立块表。每块按 ${fmt.format(swa.tokensPerBlock)} token 分配，${draftLayers} 层 K/V，${swa.kvHeads} 个 KV 头 / 卡，BF16。</p>
+    </div>` : ''}
     ${pageDetails ? '' : `<details class="visual-block-detail" open><summary>单卡页内字节比例</summary>${renderBlockZoom(value)}</details>`}`;
   if (pageDetails) layoutVisual.append(pageDetails);
   const scroller = layoutVisual.querySelector('.visual-block-scroll');
@@ -719,7 +739,7 @@ function openDetail(row) {
   const config = current;
   const value = calculateRequest(row);
   byId('detail-title').textContent = `${memory(value.bytes)} / 卡`;
-  const draftLabel = value.pages.draft ? ` · 草稿 KV ${config.draftDtype}` : '';
+  const draftLabel = value.swa ? ` · BF16 窗口 ${value.swa.window} token · ${value.swa.blocks} 个独立块` : value.pages.draft ? ` · 草稿 KV ${config.draftDtype}` : '';
   const indexLabel = value.pages.index ? ` · Indexer ${config.indexDtype}` : '';
   byId('detail-caption').textContent = `${modelChoice.selectedOptions[0].textContent} · ${hardware.selectedOptions[0].textContent} · ${requestAt(row).label} · ${topology(config)} · ${weightLabel(config.weight)} · ${describe(config, value)} · block ${blockInputPrefix(value)}${value.localBlock} token / 卡 · MLA ${config.mlaDtype}${indexLabel}${draftLabel}`;
   byId('detail-rows').innerHTML = `<p class="caption">单卡占用按模型估算。 ${evidenceMarkup(value)}。 ${lengthEvidence(row)}</p>
@@ -787,6 +807,10 @@ byId('copy-parallel-link').addEventListener('click', async () => {
     kind: current.draftKind, layers: current.mlaDraftLayerCount,
   }).toString();
   if (blockSize.value === 'custom') url.searchParams.set('block-mode', 'custom');
+  if (current.modelId === 'k31' && current.draftKind === 'gqa' && validSwaWindow(current.swaWindow)) {
+    url.searchParams.set('swa-window', current.swaWindow);
+    url.searchParams.set('swa-blocks', current.swaBlocks);
+  }
   const custom = requestAt(customRow);
   if (custom) {
     url.searchParams.set('length', custom.limit);
@@ -807,7 +831,8 @@ byId('copy-parallel-link').addEventListener('click', async () => {
   }
 });
 byId('gqa-draft-layer-count').textContent = `${k3Preset.gqaDraftLayers} 层（固定）`;
-for (const control of [weight, scenario, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers]) control.addEventListener('change', render);
+swaWindowInput.addEventListener('input', render);
+for (const control of [weight, scenario, recover, draft, spec, blockSize, mlaDtype, indexDtype, draftDtype, mlaDraftLayers, swaBlocksInput]) control.addEventListener('change', render);
 for (const input of draftKinds) input.addEventListener('change', () => {
   draftSpecByKind[current.draftKind] = spec.value;
   spec.value = draftSpecByKind[input.value] ?? spec.value;
