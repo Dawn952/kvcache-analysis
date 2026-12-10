@@ -109,7 +109,7 @@
     const mainRegion = mainLayers * mainPage;
     const indexRegion = mainLayers * indexPage;
     const draftRegion = draftLayers * draftPage;
-    const bytesPerId = mainRegion + indexRegion + draftRegion;
+    const rawBytesPerId = mainRegion + indexRegion + draftRegion;
     let swa;
     if (useSwa) {
       // The draft pool uses the effective main-attention page size in tokens per card.
@@ -118,10 +118,12 @@
       const tokensPerBlock = localBlock;
       const elementBytes = swaDtype === 'FP8' ? 1 : 2;
       const kvBytesPerBlock = draftLayers * tokensPerBlock * 2 * kvHeads * headDim * elementBytes;
-      const allocatedBytesPerBlock = Math.max(bytesPerId, kvBytesPerBlock);
+      const allocatedBytesPerBlock = Math.max(rawBytesPerId, kvBytesPerBlock);
       swa = { window: swaWindow, blocks: swaBlocks, kvHeads, headDim, tokensPerBlock, dtype: swaDtype, elementBytes,
         kvBytesPerBlock, bytesPerBlock: allocatedBytesPerBlock, bytes: swaBlocks * allocatedBytesPerBlock };
     }
+    const bytesPerId = swa?.bytesPerBlock ?? rawBytesPerId;
+    const mainReserve = bytesPerId - rawBytesPerId;
     const rows = [
       { name: 'DSA MLA KV', bytes: historyIds * mainRegion,
         shape: `${mla.shape} = ${mla.tokenBytes} B / token / 层`,
@@ -145,10 +147,16 @@
         shape: `KDA 的池块 ID 在独立的 Indexer${draftPage ? ' 与 Draft' : ''} 区也有预留页。它们没有写入内容，仍计入分配占用。`,
         formula: `${stateIds} 状态 ID × (${indexRegion} B Indexer${draftPage ? ` + ${draftRegion} B draft` : ''})`, tags: ['DSpark', 'RecoverSSM'] },
     ];
+    if (mainReserve) rows.push({
+      name: '主池块整块预留余量', bytes: (historyIds + stateIds) * mainReserve,
+      shape: `主块实际层页合计 ${rawBytesPerId} B，统一计费块宽 ${bytesPerId} B。`,
+      formula: `${historyIds + stateIds} 个主池块 × (${bytesPerId} B − ${rawBytesPerId} B)`,
+      tags: ['SWA', '容量估算'],
+    });
     if (swa) rows.push({
       name: 'GQA-SWA 草稿块显存', bytes: swa.bytes,
       shape: `每层 K、V 各为 [${swa.tokensPerBlock}, ${swa.kvHeads}, ${swa.headDim}] ${swa.dtype}。草稿 TP 与主模型相同。每块 K/V 内容为 ${swa.kvBytesPerBlock} B，容量估算按 ${swa.bytesPerBlock} B 计费，其中预留余量 ${swa.bytesPerBlock - swa.kvBytesPerBlock} B。${swa.dtype === 'FP8' ? 'FP8 按元素字节计算，scale 另计。' : ''}`,
-      formula: `${swa.blocks} 块 × max(主池块 ${bytesPerId} B, 草稿 K/V ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B)`,
+      formula: `${swa.blocks} 块 × max(主池块 ${rawBytesPerId} B, 草稿 K/V ${draftLayers} 层 × ${swa.tokensPerBlock} token × 2 (K/V) × ${swa.kvHeads} KV 头 × ${swa.headDim} × ${swa.elementBytes} B)`,
       tags: ['DSpark', 'SWA', `TP${tp}`],
     });
     const bytes = (historyIds + stateIds) * bytesPerId + (swa?.bytes ?? 0);

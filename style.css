@@ -625,12 +625,6 @@ thead th {
   font-variant-numeric: tabular-nums;
 }
 
-@media (min-width: 721px) {
-  .allocation-formula.has-swa {
-    grid-template-columns: minmax(0,1fr) auto minmax(0,1.7fr) auto minmax(0,1.1fr) auto minmax(0,.85fr);
-  }
-}
-
 .allocation-block-count {
   grid-column: 1 / -1;
   display: flex;

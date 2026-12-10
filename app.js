@@ -301,7 +301,7 @@ function render() {
   byId('swa-fields').hidden = !useSwa;
   swaWindowInput.setAttribute('aria-invalid', String(!validWindow && Boolean(swaWindowInput.value)));
   byId('draft-layout-note').hidden = !k3 && !useSwa;
-  byId('draft-layout-note').textContent = useSwa ? '草稿池独立展示。估算显存时，草稿每块至少计一个主池整块。'
+  byId('draft-layout-note').textContent = useSwa ? '草稿池独立展示。容量估算时，两类块按较大的块宽统一计费。'
     : mla ? '沿用主模型的历史池块 ID，草稿层接在 MLA 层之后。'
     : '使用独立的历史块表。Ascend 的 GQA 布局按容量推算。';
   recover.disabled = !draftEnabled;
@@ -432,13 +432,11 @@ function allocationFormula({ historyIds, stateCopies, draftInfo, poolLayers, pag
   const perId = poolLayers
     ? `${poolLayers} 层槽 × ${fmt.format(pages.main)} B`
     : `${mainLayers} × ${fmt.format(pages.main)} B（MLA / KDA） + ${mainLayers} × ${fmt.format(pages.index)} B（Indexer）${pages.draft ? ` + ${draftLayers} × ${fmt.format(pages.draft)} B（Draft）` : ''}`;
-  const sameRate = swa?.bytesPerBlock === bytesPerId;
-  return `<div class="allocation-formula${swa && !sameRate ? ' has-swa' : ''}">
+  return `<div class="allocation-formula">
     ${swa ? `<p class="allocation-block-count"><strong>共 ${fmt.format(poolIds + swa.blocks)} 块</strong><span>${fmt.format(poolIds)} 个主池块 + ${swa.blocks} 个 SWA 草稿块</span></p>` : ''}
-    <div><strong>${sameRate ? `(${poolIds} + ${swa.blocks}) 块` : `${poolIds} 个${swa ? '主池块 ID' : '池块 ID'}`}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}${sameRate ? ` + ${swa.blocks} SWA 草稿` : ''}</small></div>
+    <div><strong>${swa ? `(${poolIds} + ${swa.blocks}) 块` : `${poolIds} 个池块 ID`}</strong><small>${historyIds} MLA 历史 + ${stateGroups} × ${copies} KDA 状态${draftIds ? ` + ${draftIds} GQA Draft` : ''}${swa ? ` + ${swa.blocks} SWA 草稿` : ''}</small></div>
     <span aria-hidden="true">×</span>
-    <div><strong>${fmt.format(bytesPerId)} B / ID / 卡</strong><small>${perId}</small></div>
-    ${swa && !sameRate ? `<span aria-hidden="true">+</span><div><strong>${memory(swa.bytes)} / 卡</strong><small>${swa.blocks} 个 SWA 草稿块 × ${fmt.format(swa.bytesPerBlock)} B / 块</small></div>` : ''}
+    <div><strong>${fmt.format(bytesPerId)} B / ${swa ? '块' : 'ID'} / 卡</strong><small>${swa ? '统一计费块宽，取主块层页与草稿 K/V 字节数中的较大值' : perId}</small></div>
     <span aria-hidden="true">=</span>
     <strong class="formula-total">${memory(bytes)} / 卡</strong>
   </div>`;
@@ -462,6 +460,7 @@ function renderLayout(value) {
   const separateDraftIds = value.draftInfo?.ids ?? 0;
   const groups = Array.from({ length: stateGroups }, (_, index) => index);
   const { pages, regions, swa } = value;
+  const mainReserve = swa ? value.bytesPerId - regions.main - regions.index : 0;
   const stateCount = `${value.stateCopies} 块`;
   const blockMarks = (count) => `<span class="block-marks" aria-hidden="true">${'<i></i>'.repeat(Math.min(count, 12))}${count > 12 ? '<b>…</b>' : ''}</span>`;
   const mainSlots = Array.from({ length: mainLayers }, (_, slot) => {
@@ -502,12 +501,12 @@ function renderLayout(value) {
       <tr><th scope="row">${gqa ? 'MLA / KDA / GQA Draft 共用池' : 'MLA / KDA'}</th><td>${mainLayers} × ${fmt.format(pages.main)} B</td><td>${memory(regions.main)}</td></tr>
       ${pages.index ? `<tr><th scope="row">Indexer</th><td>${mainLayers} × ${fmt.format(pages.index)} B</td><td>${memory(regions.index)}</td></tr>` : ''}
       ${regions.draft ? `<tr><th scope="row">Draft</th><td>${value.draftInfo?.layers ?? draftLayers} × ${fmt.format(pages.draft)} B</td><td>${memory(regions.draft)}</td></tr>` : ''}
-    </tbody>${swa ? `<tfoot><tr><th scope="row">主块合计 / 卡</th><td>${fmt.format(value.bytesPerId)} B</td><td>${memory(value.bytesPerId)}</td></tr></tfoot>` : ''}</table></div>
+    </tbody>${swa ? `<tfoot>${mainReserve ? `<tr><th scope="row">整块预留余量</th><td>${fmt.format(mainReserve)} B</td><td>${memory(mainReserve)}</td></tr>` : ''}<tr><th scope="row">每个主块计费 / 卡</th><td>${fmt.format(value.bytesPerId)} B</td><td>${memory(value.bytesPerId)}</td></tr></tfoot>` : ''}</table></div>
     <p class="caption">MLA 历史块数按逻辑覆盖取整，投机预留受本档 <code>max-model-len</code> 限制。KDA 每组常驻 1 个运行状态块，RecoverSSM 关闭时再计 <code>spec_num</code> 个投机状态块。</p>
     ${swa ? `<h3>草稿池存储行与显存</h3>
       <div class="scroll">${renderSwaPoolTable(swa, true)}</div>
       <p class="caption">每块对齐主 Attention 的生效单卡页。每层每块按 ${fmt.format(swa.tokensPerBlock)} token × 2 (K/V) × ${swa.kvHeads} 个 KV 头 × ${swa.headDim} 维 × ${swa.elementBytes} B（${swa.dtype}）计算。${swa.dtype === 'FP8' ? 'Scale 另计。' : ''}</p>
-      <p class="caption">草稿块按主池块和草稿 K/V 两者中较大的字节数计费。草稿池合计 <strong>${memory(swa.bytes)} / 卡</strong>。</p>` : ''}`;
+      <p class="caption">主块和草稿块按统一块宽计费。草稿池合计 <strong>${memory(swa.bytes)} / 卡</strong>。</p>` : ''}`;
 }
 
 function sampleBlockIds(count, active = 0) {

@@ -18,7 +18,7 @@
 <h1 id="kimi-k31-的-lbnhc-缓存布局">Kimi K3.1的KVCache布局原理计算</h1>
 <p><strong>历史缓存随 token 增长，KDA 按请求保留有限份状态。</strong> 一条长请求会占用更多历史空间，几条短请求则各自需要一套状态。请求组合变了，两类缓存需要分到的显存也会变。</p>
 <p>Kimi K3.1 的这套 LBNHC 实现让各层保持自己的缓存页格式。历史缓存和 KDA 共用空闲块池，KDA 状态借用主 MLA 的页存放。给 KDA 分配一整块，就要一并留出这块里用不到的历史页。</p>
-<p>算例采用标准出口配置 <code>DP4TP8DCP8</code>、<code>DSpark3</code>，开启 <code>RecoverSSM</code>。每轮推测 3 个 token，preview draft 模型有 5 层。</p>
+<p>算例采用标准出口配置 <code>DP4TP8DCP8</code>、<code>DSpark3</code>，开启 <code>RecoverSSM</code>。每轮推测 3 个 token，本文算例使用 5 层 MLA 草稿。GQA-SWA 的整块容量估算见交互工具。</p>
 <h2 id="1-需要保存哪些缓存">1. 需要保存哪些缓存</h2>
 <p>主模型有 24 层 MLA 注意力。MLA 用压缩后的 KV 表示保存历史，每处理一个 token，就要留下压缩向量 latent、旋转位置编码分量 RoPE 和量化缩放系数 scale。每层还配有一个 Indexer（索引器），保存自己的索引 K 和 scale，用来挑选相关的历史位置。</p>
 <p>draft 模型先提出候选 token，再由主模型验证。它有自己的投影，因此它的 5 层注意力也各自保存历史缓存。主 MLA、Indexer 和 draft 的缓存都随序列增长。</p>
