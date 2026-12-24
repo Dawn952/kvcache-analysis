@@ -234,6 +234,10 @@ function selectPlatform() {
 
 function selectModel(preferredHardware = hardware.value) {
   const k3 = modelChoice.value === 'k3';
+  const doc = byId('doc-link');
+  doc.href = k3 ? '#k3-method' : 'lbnhc.html';
+  doc.textContent = k3 ? '对齐原理与计算方法' : '布局原理与计算方法';
+  doc.onclick = () => { if (k3) byId('k3-method').open = true; };
   const modelName = modelChoice.selectedOptions[0].textContent;
   hardware.replaceChildren(...Object.keys(platforms).map(id => new Option(platforms[id].name, id)));
   if (Object.hasOwn(platforms, preferredHardware)) hardware.value = preferredHardware;
@@ -355,9 +359,20 @@ function updateRequestTools(value) {
   if (value) scope.push(topology(current));
   for (const context of document.querySelectorAll('.tool-context')) context.textContent = scope.join(' · ');
   for (const button of document.querySelectorAll('.tool-layout-link')) button.disabled = !value;
-  byId('analysis-request').textContent = value
-    ? `当前分析 · ${requestAt(selected).label} · ${memory(value.bytes)} / 卡`
-    : byId('custom-scenario-note').textContent;
+  for (const button of document.querySelectorAll('[data-tool]')) button.disabled = !value;
+  const options = ['MLA '+byId('mla-dtype').value];
+  if (!byId('index-dtype-field').hidden) options.push('Indexer '+byId('index-dtype').value);
+  if (draft.checked) {
+    const kind = activeDraftKind()==='mla' ? 'MLA' : byId('gqa-kind-label').textContent;
+    options.push('DSpark '+kind+' '+spec.value+' token', 'RecoverSSM '+(recover.checked?'开':'关'));
+  } else options.push('DSpark 关');
+  byId('active-options').textContent = options.join(' · ');
+  const result = byId('analysis-request');
+  if (value) {
+    const amount = document.createElement('strong');
+    amount.textContent = memory(value.bytes)+' / 卡';
+    result.replaceChildren(amount, ' '+requestAt(selected).label);
+  } else result.textContent = byId('custom-scenario-note').textContent;
 }
 
 function updateSelection() {
