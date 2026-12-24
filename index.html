@@ -4,10 +4,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kimi-K3.1 Pro KVCache 分析</title>
 <link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="interface.css?v=3">
 <main class="comparison-page">
   <header>
     <h1 id="page-title">Kimi-K3.1 Pro KVCache 分析</h1>
-    <a href="lbnhc.html">点击查看文档：Kimi K3.1的KVCache布局原理计算</a>
+    <a id="doc-link" href="lbnhc.html">布局原理与计算方法</a>
   </header>
 
   <section aria-labelledby="settings-title">
@@ -40,6 +41,7 @@
       </div>
       <label id="parallel-link-fallback" hidden>配置链接<input type="url" id="parallel-link-url" readonly></label>
     </fieldset>
+    <details class="advanced"><summary>缓存与投机<span id="active-options"></span></summary>
     <div class="option-groups">
       <fieldset><legend>KDA 状态缓存</legend><div class="option-fields">
         <label class="option-toggle"><input type="checkbox" id="recover" aria-describedby="recover-help" checked> RecoverSSM</label>
@@ -49,21 +51,21 @@
         <label>MLA dtype<select id="mla-dtype"></select></label>
         <label id="index-dtype-field">索引 K dtype<select id="index-dtype"></select></label>
       </div></fieldset>
-      <fieldset class="draft-settings"><legend>DSpark 草稿投机</legend>
+      <fieldset class="draft-settings"><legend>DSpark</legend>
         <div class="draft-heading">
           <label class="option-toggle"><input type="checkbox" id="draft" aria-controls="draft-fields" checked> 启用 DSpark</label>
           <span class="draft-format" id="draft-format" hidden>缓存 BF16</span>
         </div>
         <div id="draft-fields">
           <fieldset class="draft-kind" id="draft-kind-field">
-            <legend>草稿模型类型</legend>
+            <legend>草稿类型</legend>
             <div class="draft-kind-options">
               <label><input type="radio" name="draft-kind" value="mla" checked><span>MLA</span></label>
               <label><input type="radio" name="draft-kind" value="gqa"><span id="gqa-kind-label">GQA-SWA</span></label>
             </div>
           </fieldset>
           <div class="draft-parameters">
-            <label for="spec"><span>每轮草稿 token 数 <code>spec_num</code></span><select id="spec"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
+            <label for="spec"><span>每轮草稿 token 数</span><select id="spec"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
             <label id="mla-draft-layers-field" hidden>草稿模型层数<select id="mla-draft-layers"></select></label>
             <div id="gqa-draft-layers-field" class="draft-static" hidden><span>草稿模型层数</span><span id="gqa-draft-layer-count" class="fixed-value"></span></div>
             <label id="draft-dtype-field">草稿缓存 dtype<select id="draft-dtype"></select></label>
@@ -78,12 +80,13 @@
         </div>
       </fieldset>
     </div>
+    </details>
     <p class="caption" id="dtype-note" hidden>当前 dtype 搭配的显存按图中的 KVCache 布局计算，实际能否启动仍待验证。</p>
     <p class="caption" id="native-weight-note" hidden>Moonshot 原生档按所选 KV dtype 和 950DT 分组估算。<a href="https://huggingface.co/moonshotai/Kimi-K3.1-Pro">Moonshot 原生权重</a></p>
   </section>
 
   <section class="tool-launcher" aria-labelledby="tools-title">
-    <div><h2 id="tools-title">计算工具</h2><p id="analysis-request" aria-live="polite"></p></div>
+    <div><h2 id="tools-title">单请求显存估算</h2><p id="analysis-request" aria-live="polite"></p></div>
     <div class="tool-buttons">
       <button type="button" data-tool="request-memory" aria-haspopup="dialog" aria-controls="request-memory">单请求显存</button>
       <button type="button" data-tool="request-capacity" aria-haspopup="dialog" aria-controls="request-capacity">请求容量</button>
@@ -98,7 +101,7 @@
     <div id="block-adjustment" class="caption inline-explanation" hidden></div>
     <div id="layout-summary"></div>
     <div id="layout-visual"></div>
-    <details class="visual-block-detail" open>
+    <details class="visual-block-detail">
       <summary>完整存储行与每个池块的显存</summary>
       <div id="layout"></div>
     </details>
@@ -184,5 +187,5 @@
   <div id="detail-rows"></div>
 </dialog>
 <script src="model.js?v=31" defer></script>
-<script src="app.js?v=55" defer></script>
+<script src="app.js?v=ui4-55" defer></script>
 </html>
